@@ -28,7 +28,7 @@ index 5ef8d2a02a..ba5d07f829 100644
 +# Note: *.exe.rc is regenerated only when re-created; the rule (config/rules.mk) does
 +# not track this file, so after branding changes delete the generated obj-ff *.exe.rc.
 diff --git a/browser/app/profile/firefox.js b/browser/app/profile/firefox.js
-index 91fbfd4a56..4cdccfccf3 100644
+index 91fbfd4a56..fcb0d0d1af 100644
 --- a/browser/app/profile/firefox.js
 +++ b/browser/app/profile/firefox.js
 @@ -284,7 +284,7 @@ pref("browser.compactmode.auto.threshold", "0.05");
@@ -40,6 +40,16 @@ index 91fbfd4a56..4cdccfccf3 100644
  pref("browser.shell.shortcutFavicons",true);
  pref("browser.shell.mostRecentDateSetAsDefault", "");
  pref("browser.shell.skipDefaultBrowserCheckOnFirstRun", true);
+@@ -2949,6 +2949,9 @@ pref("dom.ipc.processPrelaunch.enabled", false);
+ pref("dom.ipc.processPrelaunch.enabled", true);
+ #endif
+ 
++// Google and others serve an outdated page to a user agent without "Firefox/x".
++pref("general.useragent.compatMode.firefox", true);
++
+ pref("browser.migrate.bookmarks-file.enabled", true);
+ pref("browser.migrate.brave.enabled", true);
+ pref("browser.migrate.canary.enabled", true);
 diff --git a/browser/app/splash.rc b/browser/app/splash.rc
 index ee499e2f0e..69ebd39443 100644
 --- a/browser/app/splash.rc
@@ -3767,22 +3777,44 @@ index 3a3b05e5ee..a3b10a0d62 100644
 +  }
 +}
 diff --git a/browser/components/migration/ChromeProfileMigrator.sys.mjs b/browser/components/migration/ChromeProfileMigrator.sys.mjs
-index bb5ec78d20..e880db26c2 100644
+index bb5ec78d20..6a0d83ad15 100644
 --- a/browser/components/migration/ChromeProfileMigrator.sys.mjs
 +++ b/browser/components/migration/ChromeProfileMigrator.sys.mjs
-@@ -277,6 +277,8 @@ export class ChromeProfileMigrator extends MigratorBase {
+@@ -15,6 +15,8 @@ import { MigratorBase } from "moz-src:///browser/components/migration/MigratorBa
+ const lazy = {};
+ 
+ ChromeUtils.defineESModuleGetters(lazy, {
++  AddonManager: "resource://gre/modules/AddonManager.sys.mjs",
++  AddonRepository: "resource://gre/modules/addons/AddonRepository.sys.mjs",
+   ChromeMigrationUtils:
+     "moz-src:///browser/components/migration/ChromeMigrationUtils.sys.mjs",
+   FileUtils: "resource://gre/modules/FileUtils.sys.mjs",
+@@ -23,8 +25,6 @@ ChromeUtils.defineESModuleGetters(lazy, {
+   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
+   Qihoo360seMigrationUtils:
+     "moz-src:///browser/components/migration/360seMigrationUtils.sys.mjs",
+-  MigrationWizardConstants:
+-    "chrome://browser/content/migration/migration-wizard-constants.mjs",
+ });
+ 
+ /**
+@@ -276,7 +276,9 @@ export class ChromeProfileMigrator extends MigratorBase {
+           GetBookmarksResource(profileFolder, this.constructor.key),
            GetHistoryResource(profileFolder),
            GetFormdataResource(profileFolder),
-           GetExtensionsResource(aProfile.id, this.constructor.key),
+-          GetExtensionsResource(aProfile.id, this.constructor.key),
++          GetExtensionsResource(profileFolder),
 +          GetCookiesResource(profileFolder, this._chromeUserDataPathSuffix),
 +          GetSessionResource(profileFolder),
          ];
          if (lazy.ChromeMigrationUtils.supportsLoginsForPlatform) {
            possibleResourcePromises.push(
-@@ -865,6 +867,399 @@ async function GetBookmarksResource(aProfileFolder, aBrowserKey) {
+@@ -865,6 +867,392 @@ async function GetBookmarksResource(aProfileFolder, aBrowserKey) {
    };
  }
  
++const CELESTA_EXTENSIONS_URL =
++  "chrome://celesta/content/celestaChromeExtensions.sys.mjs";
 +const CLOSE_BROWSER_MESSAGE = "Close the other browser, then import again.";
 +
 +/* a migrate() that reports a thrown error instead of never calling back */
@@ -3886,28 +3918,19 @@ index bb5ec78d20..e880db26c2 100644
 +              continue;
 +            }
 +          }
-+          let secure = !!get("is_secure");
-+          try {
-+            let result = Services.cookies.add(
-+              get("host_key"),
-+              get("path"),
-+              get("name"),
++          if (
++            MigrationUtils.addCookie({
++              host: get("host_key"),
++              path: get("path"),
++              name: get("name"),
 +              value,
-+              secure,
-+              !!get("is_httponly"),
-+              !persistent,
-+              persistent ? expiry : now + 24 * 60 * 60 * 1000,
-+              {},
-+              sameSite[get("samesite")] ?? Ci.nsICookie.SAMESITE_UNSET,
-+              secure
-+                ? Ci.nsICookie.SCHEME_HTTPS
-+                : Ci.nsICookie.SCHEME_HTTP | Ci.nsICookie.SCHEME_HTTPS
-+            );
-+            if (result.result == Ci.nsICookieValidation.eOK) {
-+              imported++;
-+            }
-+          } catch (ex) {
-+            console.error(ex);
++              secure: !!get("is_secure"),
++              httpOnly: !!get("is_httponly"),
++              expiry: persistent ? expiry : null,
++              sameSite: sameSite[get("samesite")],
++            })
++          ) {
++            imported++;
 +          }
 +        }
 +      } finally {
@@ -3915,7 +3938,7 @@ index bb5ec78d20..e880db26c2 100644
 +      }
 +      let message = `${imported} imported`;
 +      if (locked) {
-+        message += `; ${locked} could not be read (newer Chrome versions lock cookies to Chrome itself)`;
++        message += `; ${locked} are locked to that browser. Export them there with a cookie export extension, then import them here with “Cookies from file”.`;
 +      }
 +      aCallback(imported > 0 || !locked, { message });
 +    }),
@@ -4179,11 +4202,627 @@ index bb5ec78d20..e880db26c2 100644
  async function GetHistoryResource(aProfileFolder) {
    let historyPath = PathUtils.join(aProfileFolder, "History");
    if (!(await IOUtils.exists(historyPath))) {
+@@ -1043,7 +1431,74 @@ async function GetFormdataResource(aProfileFolder) {
+   };
+ }
+ 
+-async function GetExtensionsResource(aProfileId, aBrowserKey = "chrome") {
++/**
++ * The extensions the user has turned on in a Chromium profile, without
++ * themes, apps and the ones the browser brings itself.
++ *
++ * @param {string} aProfileFolder
++ * @returns {Promise<{id: string, name: string, dir: string}[]>}
++ */
++export async function listChromeExtensions(aProfileFolder) {
++  let settings = {};
++  for (let file of ["Preferences", "Secure Preferences"]) {
++    let prefs = await IOUtils.readJSON(
++      PathUtils.join(aProfileFolder, file)
++    ).catch(() => null);
++    for (let [id, entry] of Object.entries(prefs?.extensions?.settings ?? {})) {
++      settings[id] = { ...settings[id], ...entry };
++    }
++  }
++  let known = !!Object.keys(settings).length;
++  let { nameOf } = ChromeUtils.importESModule(CELESTA_EXTENSIONS_URL);
++  let extensions = [];
++  for (let path of await IOUtils.getChildren(
++    PathUtils.join(aProfileFolder, "Extensions"),
++    { ignoreAbsent: true }
++  )) {
++    let id = PathUtils.filename(path);
++    let entry = settings[id];
++    if (!/^[a-p]{32}$/.test(id) || (known && !entry)) {
++      continue;
++    }
++    // disable_reasons is a bit field, or a list in newer versions
++    let reasons = entry?.disable_reasons;
++    if (
++      entry?.state === 0 ||
++      (Array.isArray(reasons) ? reasons.length : reasons) ||
++      entry?.was_installed_by_default ||
++      [5, 10].includes(entry?.location) // part of the browser
++    ) {
++      continue;
++    }
++    try {
++      let [version] =
++        await lazy.ChromeMigrationUtils._getSortedByVersionSubDirectoryNames(
++          path
++        );
++      if (!version) {
++        continue;
++      }
++      let dir = PathUtils.join(path, version);
++      let manifest = await IOUtils.readJSON(
++        PathUtils.join(dir, "manifest.json")
++      );
++      if (!manifest.app && !manifest.theme) {
++        extensions.push({ id, name: await nameOf(manifest, dir, id), dir });
++      }
++    } catch (ex) {
++      console.error(ex);
++    }
++  }
++  return extensions;
++}
++
++/**
++ * Extensions: the version made for Firefox where addons.mozilla.org knows one,
++ * else a copy of the other browser's own.
++ *
++ * @param {string} aProfileFolder
++ */
++async function GetExtensionsResource(aProfileFolder) {
+   if (
+     !Services.prefs.getBoolPref(
+       "browser.migrate.chrome.extensions.enabled",
+@@ -1052,31 +1507,43 @@ async function GetExtensionsResource(aProfileId, aBrowserKey = "chrome") {
+   ) {
+     return null;
+   }
+-  let extensions = await lazy.ChromeMigrationUtils.getExtensionList(aProfileId);
+-  if (!extensions.length || aBrowserKey !== "chrome") {
++  let extensions = await listChromeExtensions(aProfileFolder);
++  if (!extensions.length) {
+     return null;
+   }
+ 
+   return {
+     type: MigrationUtils.resourceTypes.EXTENSIONS,
+-    async migrate(callback) {
+-      let ids = extensions.map(extension => extension.id);
+-      let [progressValue, importedExtensions] =
+-        await MigrationUtils.installExtensionsWrapper(aBrowserKey, ids);
+-      let details = {
+-        progressValue,
+-        totalExtensions: extensions,
+-        importedExtensions,
+-      };
+-      if (
+-        progressValue == lazy.MigrationWizardConstants.PROGRESS_VALUE.INFO ||
+-        progressValue == lazy.MigrationWizardConstants.PROGRESS_VALUE.SUCCESS
+-      ) {
+-        callback(true, details);
+-      } else {
+-        callback(false);
++    migrate: guarded(async aCallback => {
++      if (!MigrationUtils.confirmExtensions(extensions)) {
++        aCallback(false, { message: "Not imported" });
++        return;
+       }
+-    },
++      let { addons, matchedIDs } = await lazy.AddonRepository.getMappedAddons(
++        "chrome", // the other browsers use the Chrome Web Store's ids too
++        extensions.map(e => e.id)
++      ).catch(ex => {
++        console.error(ex);
++        return { addons: [], matchedIDs: [] };
++      });
++      let { installCopy } = ChromeUtils.importESModule(CELESTA_EXTENSIONS_URL);
++      let results = await Promise.allSettled([
++        ...addons.map(async addon => {
++          if (await lazy.AddonManager.getAddonByID(addon.id)) {
++            return;
++          }
++          let install = await lazy.AddonManager.getInstallForURL(
++            addon.sourceURI.spec,
++            { telemetryInfo: { source: "browser-import" } }
++          );
++          await install.install();
++        }),
++        ...extensions
++          .filter(e => !matchedIDs.includes(e.id))
++          .map(e => installCopy(e.id, e.dir)),
++      ]);
++      MigrationUtils.reportExtensions(aCallback, extensions, results);
++    }),
+   };
+ }
+ 
+diff --git a/browser/components/migration/FileMigrators.sys.mjs b/browser/components/migration/FileMigrators.sys.mjs
+index dd346e8aed..e40cb9c585 100644
+--- a/browser/components/migration/FileMigrators.sys.mjs
++++ b/browser/components/migration/FileMigrators.sys.mjs
+@@ -8,6 +8,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
+   BookmarkHTMLUtils: "resource://gre/modules/BookmarkHTMLUtils.sys.mjs",
+   BookmarkJSONUtils: "resource://gre/modules/BookmarkJSONUtils.sys.mjs",
+   LoginCSVImport: "resource://gre/modules/LoginCSVImport.sys.mjs",
++  MigrationUtils:
++    "moz-src:///browser/components/migration/MigrationUtils.sys.mjs",
+   MigrationWizardConstants:
+     "chrome://browser/content/migration/migration-wizard-constants.mjs",
+ });
+@@ -353,3 +355,148 @@ export class BookmarksFileMigrator extends FileMigratorBase {
+     }
+   }
+ }
++
++/**
++ * Reads exported cookies: the Netscape cookies.txt format, or the JSON written
++ * by cookie extensions (an array, or an object with a "cookies" array).
++ *
++ * @param {string} text
++ * @returns {object[]} Arguments for MigrationUtils.addCookie.
++ */
++export function parseCookieFile(text) {
++  text = text.replace(/^\uFEFF/, "");
++  if (/^\s*[[{]/.test(text)) {
++    let sameSite = {
++      none: Ci.nsICookie.SAMESITE_NONE,
++      no_restriction: Ci.nsICookie.SAMESITE_NONE,
++      lax: Ci.nsICookie.SAMESITE_LAX,
++      strict: Ci.nsICookie.SAMESITE_STRICT,
++    };
++    let data = JSON.parse(text);
++    return (
++      (Array.isArray(data) ? data : (data.cookies ?? []))
++        // a partitioned cookie would leak out of its partition
++        .filter(c => c?.domain && typeof c.name == "string" && !c.partitionKey)
++        .map(c => {
++          let expires = Number(c.expirationDate ?? c.expires ?? 0);
++          let bare = String(c.domain).replace(/^\./, "");
++          let hostOnly = c.hostOnly ?? !String(c.domain).startsWith(".");
++          return {
++            host: hostOnly ? bare : `.${bare}`,
++            path: c.path || "/",
++            name: c.name,
++            value: String(c.value ?? ""),
++            secure: !!c.secure,
++            httpOnly: !!c.httpOnly,
++            expiry: c.session || !(expires > 0) ? null : expires * 1000,
++            sameSite: sameSite[String(c.sameSite).toLowerCase()],
++          };
++        })
++    );
++  }
++
++  let cookies = [];
++  for (let line of text.split(/\r?\n/)) {
++    let httpOnly = line.startsWith("#HttpOnly_");
++    if (httpOnly) {
++      line = line.slice("#HttpOnly_".length);
++    } else if (line.startsWith("#")) {
++      continue;
++    }
++    let [domain, subdomains, path, secure, expires, name, ...value] =
++      line.split("\t");
++    if (!domain || name === undefined) {
++      continue;
++    }
++    let bare = domain.replace(/^\./, "");
++    cookies.push({
++      host: subdomains.toUpperCase() == "TRUE" ? `.${bare}` : bare,
++      path,
++      name,
++      value: value.join("\t"),
++      secure: secure.toUpperCase() == "TRUE",
++      httpOnly,
++      expiry: Number(expires) > 0 ? Number(expires) * 1000 : null,
++    });
++  }
++  return cookies;
++}
++
++/**
++ * A file migrator for cookies exported by a browser extension, for browsers
++ * that lock their cookie database to themselves.
++ */
++export class CookiesFileMigrator extends FileMigratorBase {
++  static get key() {
++    return "file-cookies";
++  }
++
++  static get displayNameL10nID() {
++    return "migration-wizard-migrator-display-name-file-cookies";
++  }
++
++  static get brandImage() {
++    return "chrome://branding/content/document.ico";
++  }
++
++  get enabled() {
++    return true;
++  }
++
++  get displayedResourceTypes() {
++    return [
++      lazy.MigrationWizardConstants.DISPLAYED_FILE_RESOURCE_TYPES
++        .COOKIES_FROM_FILE,
++    ];
++  }
++
++  get progressHeaderL10nID() {
++    return "migration-cookies-from-file-progress-header";
++  }
++
++  get successHeaderL10nID() {
++    return "migration-cookies-from-file-success-header";
++  }
++
++  async getFilePickerConfig() {
++    let [title, filterTitle] = await lazy.gFluentStrings.formatValues([
++      { id: "migration-cookies-from-file-picker-title" },
++      { id: "migration-cookies-from-file-filter-title" },
++    ]);
++    return {
++      title,
++      filters: [{ title: filterTitle, extensionPattern: "*.txt; *.json" }],
++    };
++  }
++
++  async migrate(filePath) {
++    let imported = 0;
++    try {
++      let now = Date.now();
++      for (let cookie of parseCookieFile(await IOUtils.readUTF8(filePath))) {
++        if (
++          (cookie.expiry === null || cookie.expiry > now) &&
++          lazy.MigrationUtils.addCookie(cookie)
++        ) {
++          imported++;
++        }
++      }
++    } catch (e) {
++      console.error(e);
++    }
++    if (!imported) {
++      throw new Error(
++        await lazy.gFluentStrings.formatValue(
++          "migration-cookies-from-file-no-valid-data"
++        )
++      );
++    }
++    return {
++      [lazy.MigrationWizardConstants.DISPLAYED_FILE_RESOURCE_TYPES
++        .COOKIES_FROM_FILE]: await lazy.gFluentStrings.formatValue(
++        "migration-wizard-progress-success-new-cookies",
++        { newEntries: imported }
++      ),
++    };
++  }
++}
+diff --git a/browser/components/migration/FirefoxImportMigrator.sys.mjs b/browser/components/migration/FirefoxImportMigrator.sys.mjs
+new file mode 100644
+index 0000000000..170d27a705
+--- /dev/null
++++ b/browser/components/migration/FirefoxImportMigrator.sys.mjs
+@@ -0,0 +1,191 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++import { MigrationUtils } from "moz-src:///browser/components/migration/MigrationUtils.sys.mjs";
++import { MigratorBase } from "moz-src:///browser/components/migration/MigratorBase.sys.mjs";
++
++const lazy = {};
++
++ChromeUtils.defineESModuleGetters(lazy, {
++  AddonManager: "resource://gre/modules/AddonManager.sys.mjs",
++  FileUtils: "resource://gre/modules/FileUtils.sys.mjs",
++  Sqlite: "resource://gre/modules/Sqlite.sys.mjs",
++});
++
++/**
++ * Imports extensions and cookies from an installed Firefox. (The migrator in
++ * FirefoxProfileMigrator is something else: it refreshes Celesta's own profile.)
++ */
++export class FirefoxImportMigrator extends MigratorBase {
++  static get key() {
++    return "firefox";
++  }
++
++  static get displayNameL10nID() {
++    return "migration-wizard-migrator-display-name-firefox";
++  }
++
++  // A method, so tests can point it elsewhere.
++  _root() {
++    return PathUtils.join(
++      Services.dirsvc.get("AppData", Ci.nsIFile).path,
++      "Mozilla",
++      "Firefox"
++    );
++  }
++
++  async getSourceProfiles() {
++    let ini = await IOUtils.readUTF8(
++      PathUtils.join(this._root(), "profiles.ini")
++    ).catch(() => "");
++    let profiles = [];
++    for (let section of ini.split(/^(?=\[)/m)) {
++      if (!/^\[Profile\d+\]/.test(section)) {
++        continue;
++      }
++      let get = key => new RegExp(`^${key}=(.*?)\\s*$`, "m").exec(section)?.[1];
++      let path = get("Path");
++      if (!path) {
++        continue;
++      }
++      let id =
++        get("IsRelative") == "1"
++          ? PathUtils.join(this._root(), ...path.split("/"))
++          : path;
++      if ((await this.getResources({ id })).length) {
++        profiles.push({ id, name: get("Name") ?? PathUtils.filename(id) });
++      }
++    }
++    return profiles;
++  }
++
++  async getLastUsedDate() {
++    let times = (await this.getSourceProfiles()).map(({ id }) =>
++      IOUtils.stat(PathUtils.join(id, "cookies.sqlite")).then(
++        info => info.lastModified,
++        () => 0
++      )
++    );
++    return new Date(Math.max(0, ...(await Promise.all(times))));
++  }
++
++  async getResources({ id: folder }) {
++    let resources = [];
++    if (await IOUtils.exists(PathUtils.join(folder, "cookies.sqlite"))) {
++      resources.push({
++        type: MigrationUtils.resourceTypes.COOKIES,
++        migrate: callback => this.#run(callback, () => importCookies(folder)),
++      });
++    }
++    let extensions = await listExtensions(folder);
++    if (extensions.length) {
++      resources.push({
++        type: MigrationUtils.resourceTypes.EXTENSIONS,
++        migrate: async callback => {
++          if (!MigrationUtils.confirmExtensions(extensions)) {
++            callback(false, { message: "Not imported" });
++            return;
++          }
++          let results = await Promise.allSettled(extensions.map(installXPI));
++          MigrationUtils.reportExtensions(callback, extensions, results);
++        },
++      });
++    }
++    return resources;
++  }
++
++  async #run(callback, work) {
++    try {
++      callback(true, { message: `${await work()} imported` });
++    } catch (ex) {
++      console.error(ex);
++      callback(false, { message: `Import stopped: ${ex.message}` });
++    }
++  }
++}
++
++async function importCookies(folder) {
++  // A running Firefox locks the database but lets it be copied. The newest
++  // cookies are in the -wal file, which is only read next to its database.
++  let copy = await IOUtils.createUniqueDirectory(
++    PathUtils.tempDir,
++    "celesta-import"
++  );
++  try {
++    for (let name of ["cookies.sqlite", "cookies.sqlite-wal"]) {
++      let source = PathUtils.join(folder, name);
++      if (await IOUtils.exists(source)) {
++        await IOUtils.copy(source, PathUtils.join(copy, name));
++      }
++    }
++    let db = await lazy.Sqlite.openConnection({
++      path: PathUtils.join(copy, "cookies.sqlite"),
++    });
++    let rows, version;
++    try {
++      version = await db.getSchemaVersion();
++      // containers and partitioned cookies have origin attributes
++      rows = await db.execute(
++        `SELECT host, path, name, value, expiry, isSecure, isHttpOnly, sameSite
++         FROM moz_cookies WHERE originAttributes = ''`
++      );
++    } finally {
++      await db.close();
++    }
++    let unit = version >= 16 ? 1 : 1000; // seconds before version 16
++    let imported = 0;
++    for (let row of rows) {
++      let get = name => row.getResultByName(name);
++      let expiry = get("expiry") * unit;
++      if (
++        expiry > Date.now() &&
++        MigrationUtils.addCookie({
++          host: get("host"),
++          path: get("path"),
++          name: get("name"),
++          value: get("value"),
++          secure: !!get("isSecure"),
++          httpOnly: !!get("isHttpOnly"),
++          expiry,
++          sameSite: get("sameSite"),
++        })
++      ) {
++        imported++;
++      }
++    }
++    return imported;
++  } finally {
++    await IOUtils.remove(copy, { recursive: true, ignoreAbsent: true });
++  }
++}
++
++async function listExtensions(folder) {
++  let data = await IOUtils.readJSON(
++    PathUtils.join(folder, "extensions.json")
++  ).catch(() => null);
++  return (data?.addons ?? [])
++    .filter(
++      a => a.type == "extension" && a.location == "app-profile" && a.active
++    )
++    .map(a => ({
++      id: a.id,
++      name: a.defaultLocale?.name || a.id,
++      path: PathUtils.join(folder, "extensions", `${a.id}.xpi`),
++    }));
++}
++
++async function installXPI({ id, path }) {
++  if (await lazy.AddonManager.getAddonByID(id)) {
++    return;
++  }
++  let install = await lazy.AddonManager.getInstallForFile(
++    new lazy.FileUtils.File(path),
++    "application/x-xpinstall",
++    { source: "browser-import" }
++  );
++  if (install.error) {
++    throw new Error(`${id}: ${lazy.AddonManager.errorToString(install.error)}`);
++  }
++  await install.install();
++}
+diff --git a/browser/components/migration/MigrationUtils.sys.mjs b/browser/components/migration/MigrationUtils.sys.mjs
+index 2e0a7baeac..a3d21b21cc 100644
+--- a/browser/components/migration/MigrationUtils.sys.mjs
++++ b/browser/components/migration/MigrationUtils.sys.mjs
+@@ -59,6 +59,11 @@ const MIGRATOR_MODULES = Object.freeze({
+       "moz-src:///browser/components/migration/FirefoxProfileMigrator.sys.mjs",
+     platforms: ["linux", "macosx", "win"],
+   },
++  FirefoxImportMigrator: {
++    moduleURI:
++      "moz-src:///browser/components/migration/FirefoxImportMigrator.sys.mjs",
++    platforms: ["win"],
++  },
+   FirefoxSelectableProfileMigrator: {
+     moduleURI:
+       "moz-src:///browser/components/migration/FirefoxSelectableProfileMigrator.sys.mjs",
+@@ -147,6 +152,9 @@ const FILE_MIGRATOR_MODULES = Object.freeze({
+   BookmarksFileMigrator: {
+     moduleURI: "moz-src:///browser/components/migration/FileMigrators.sys.mjs",
+   },
++  CookiesFileMigrator: {
++    moduleURI: "moz-src:///browser/components/migration/FileMigrators.sys.mjs",
++  },
+ });
+ 
+ /**
+@@ -489,6 +497,81 @@ class MigrationUtils {
+     }
+   }
+ 
++  /**
++   * Asks before extensions from another browser are added.
++   *
++   * @param {{name: string}[]} extensions
++   * @returns {boolean}
++   */
++  confirmExtensions(extensions) {
++    let names = extensions.slice(0, 20).map(e => `• ${e.name}`);
++    if (extensions.length > names.length) {
++      names.push(`and ${extensions.length - names.length} more`);
++    }
++    return Services.prompt.confirm(
++      Services.wm.getMostRecentBrowserWindow(),
++      "Add these extensions?",
++      `${names.join("\n")}\n\nThey get the access they ask for, such as reading the pages you visit. Add them only if you trust all of them.`
++    );
++  }
++
++  /**
++   * Calls back with how many extensions were added.
++   *
++   * @param {Function} callback A resource's migrate callback.
++   * @param {object[]} extensions All that were tried.
++   * @param {PromiseSettledResult[]} results One for each install.
++   */
++  reportExtensions(callback, extensions, results) {
++    for (let { reason } of results.filter(r => r.status == "rejected")) {
++      console.error(reason);
++    }
++    let added = results.filter(r => r.status == "fulfilled").length;
++    let message = `${added} of ${extensions.length} added`;
++    if (added < extensions.length) {
++      message += "; the others do not work here";
++    }
++    callback(added > 0, { message });
++  }
++
++  /**
++   * Adds one cookie from another browser, replacing one with the same name.
++   *
++   * @param {object} cookie
++   * @param {string} cookie.host With a leading dot if subdomains get it too.
++   * @param {string} cookie.path
++   * @param {string} cookie.name
++   * @param {string} cookie.value
++   * @param {boolean} cookie.secure
++   * @param {boolean} cookie.httpOnly
++   * @param {?number} cookie.expiry In milliseconds, null for a session cookie.
++   * @param {number} [cookie.sameSite] One of the nsICookie.SAMESITE_ values.
++   * @returns {boolean} Whether the cookie was accepted.
++   */
++  addCookie({ host, path, name, value, secure, httpOnly, expiry, sameSite }) {
++    try {
++      let { result } = Services.cookies.add(
++        host,
++        path,
++        name,
++        value,
++        secure,
++        httpOnly,
++        expiry === null,
++        expiry ?? Date.now() + 24 * 60 * 60 * 1000,
++        {},
++        sameSite ?? Ci.nsICookie.SAMESITE_UNSET,
++        secure
++          ? Ci.nsICookie.SCHEME_HTTPS
++          : Ci.nsICookie.SCHEME_HTTP | Ci.nsICookie.SCHEME_HTTPS
++      );
++      return result == Ci.nsICookieValidation.eOK;
++    } catch (ex) {
++      console.error(ex);
++      return false;
++    }
++  }
++
+   getFileMigrator(aKey) {
+     let migrator = this.#fileMigrators.get(aKey);
+     if (!migrator) {
 diff --git a/browser/components/migration/MigrationWizardParent.sys.mjs b/browser/components/migration/MigrationWizardParent.sys.mjs
-index cea5d6b33c..03d6d73220 100644
+index cea5d6b33c..5a621950e9 100644
 --- a/browser/components/migration/MigrationWizardParent.sys.mjs
 +++ b/browser/components/migration/MigrationWizardParent.sys.mjs
-@@ -538,10 +538,12 @@ export class MigrationWizardParent extends JSWindowActorParent {
+@@ -475,7 +475,8 @@ export class MigrationWizardParent extends JSWindowActorParent {
+             }
+             if (
+               foundResourceTypeName ==
+-              lazy.MigrationWizardConstants.DISPLAYED_RESOURCE_TYPES.EXTENSIONS
++              lazy.MigrationWizardConstants.DISPLAYED_RESOURCE_TYPES.EXTENSIONS &&
++              !details?.message
+             ) {
+               if (!success) {
+                 // did not match any extensions
+@@ -538,10 +539,12 @@ export class MigrationWizardParent extends JSWindowActorParent {
                  value: success
                    ? lazy.MigrationWizardConstants.PROGRESS_VALUE.SUCCESS
                    : lazy.MigrationWizardConstants.PROGRESS_VALUE.WARNING,
@@ -4200,8 +4839,20 @@ index cea5d6b33c..03d6d73220 100644
                };
              }
              this.sendAsyncMessage("UpdateProgress", {
+diff --git a/browser/components/migration/content/migration-wizard-constants.mjs b/browser/components/migration/content/migration-wizard-constants.mjs
+index e121466ad1..899902e825 100644
+--- a/browser/components/migration/content/migration-wizard-constants.mjs
++++ b/browser/components/migration/content/migration-wizard-constants.mjs
+@@ -74,6 +74,7 @@ export const MigrationWizardConstants = Object.freeze({
+     PASSWORDS_NEW: "PASSWORDS_NEW",
+     PASSWORDS_UPDATED: "PASSWORDS_UPDATED",
+     BOOKMARKS_FROM_FILE: "BOOKMARKS_FROM_FILE",
++    COOKIES_FROM_FILE: "COOKIES_FROM_FILE",
+   }),
+ 
+   /**
 diff --git a/browser/components/migration/content/migration-wizard.mjs b/browser/components/migration/content/migration-wizard.mjs
-index cadf7a2160..7893f84e43 100644
+index cadf7a2160..5277ff537b 100644
 --- a/browser/components/migration/content/migration-wizard.mjs
 +++ b/browser/components/migration/content/migration-wizard.mjs
 @@ -108,6 +108,12 @@ export class MigrationWizard extends HTMLElement {
@@ -4217,7 +4868,20 @@ index cadf7a2160..7893f84e43 100644
                </fieldset>
              </details>
  
-@@ -1293,6 +1299,10 @@ export class MigrationWizard extends HTMLElement {
+@@ -224,6 +230,12 @@ export class MigrationWizard extends HTMLElement {
+                 <span data-l10n-id="migration-bookmarks-from-file"></span>
+                 <span class="message-text text-deemphasized">&nbsp;</span>
+               </div>
++
++              <div data-resource-type="COOKIES_FROM_FILE" class="resource-progress-group">
++                <span class="progress-icon-parent"><span class="progress-icon" role="img"></span></span>
++                <span data-l10n-id="migration-cookies-from-file"></span>
++                <span class="message-text text-deemphasized">&nbsp;</span>
++              </div>
+             </div>
+             <moz-button-group class="buttons" part="buttons">
+               <button class="cancel-close" data-l10n-id="migration-cancel-button-label" disabled></button>
+@@ -1293,6 +1305,10 @@ export class MigrationWizard extends HTMLElement {
          "migration-list-autofill-label",
        [MigrationWizardConstants.DISPLAYED_RESOURCE_TYPES.PAYMENT_METHODS]:
          "migration-list-payment-methods-label",
@@ -4228,6 +4892,218 @@ index cadf7a2160..7893f84e43 100644
      };
  
      if (MigrationWizardConstants.USES_FAVORITES.includes(key)) {
+diff --git a/browser/components/migration/moz.build b/browser/components/migration/moz.build
+index c2c35ea320..4d5b699f09 100644
+--- a/browser/components/migration/moz.build
++++ b/browser/components/migration/moz.build
+@@ -24,6 +24,7 @@ MOZ_SRC_FILES += [
+     "ChromeMigrationUtils.sys.mjs",
+     "ChromeProfileMigrator.sys.mjs",
+     "FileMigrators.sys.mjs",
++    "FirefoxImportMigrator.sys.mjs",
+     "FirefoxProfileMigrator.sys.mjs",
+     "FirefoxSelectableProfileMigrator.sys.mjs",
+     "InternalTestingProfileMigrator.sys.mjs",
+diff --git a/browser/components/migration/tests/unit/test_CookiesFileMigrator.js b/browser/components/migration/tests/unit/test_CookiesFileMigrator.js
+new file mode 100644
+index 0000000000..bc4c029889
+--- /dev/null
++++ b/browser/components/migration/tests/unit/test_CookiesFileMigrator.js
+@@ -0,0 +1,69 @@
++/* Any copyright is dedicated to the Public Domain.
++http://creativecommons.org/publicdomain/zero/1.0/ */
++
++"use strict";
++
++const { CookiesFileMigrator } = ChromeUtils.importESModule(
++  "moz-src:///browser/components/migration/FileMigrators.sys.mjs"
++);
++
++const FUTURE = Math.floor(Date.now() / 1000) + 86400;
++
++async function importText(text) {
++  Services.cookies.removeAll();
++  let path = await IOUtils.createUniqueFile(PathUtils.tempDir, "cookies.txt");
++  await IOUtils.writeUTF8(path, text);
++  try {
++    await new CookiesFileMigrator().migrate(path);
++  } finally {
++    await IOUtils.remove(path);
++  }
++  return new Map(Services.cookies.cookies.map(c => [c.name, c]));
++}
++
++add_task(async function test_netscape() {
++  let cookies = await importText(
++    [
++      "# Netscape HTTP Cookie File",
++      `#HttpOnly_.example.com\tTRUE\t/\tTRUE\t${FUTURE}\tsid\tabc`,
++      "example.com\tFALSE\t/a\tFALSE\t0\tsession\t",
++      "example.com\tFALSE\t/\tFALSE\t1000\texpired\tx",
++      "not a cookie",
++    ].join("\r\n")
++  );
++  Assert.equal(cookies.size, 2, "Expired and malformed lines are left out");
++  let sid = cookies.get("sid");
++  Assert.equal(sid.host, ".example.com");
++  Assert.equal(sid.value, "abc");
++  Assert.ok(sid.isHttpOnly && sid.isSecure && !sid.isSession);
++  Assert.equal(sid.expiry, FUTURE * 1000);
++  let session = cookies.get("session");
++  Assert.equal(session.host, "example.com");
++  Assert.equal(session.path, "/a");
++  Assert.ok(session.isSession && !session.isHttpOnly && !session.isSecure);
++});
++
++add_task(async function test_json() {
++  let list = [
++    { domain: ".a.com", name: "wide", value: "1", path: "/", secure: true, httpOnly: true, sameSite: "no_restriction", expirationDate: FUTURE + 0.5 },
++    { domain: "a.com", hostOnly: true, name: "narrow", value: "2", path: "/", session: true, sameSite: "lax" },
++    { domain: ".a.com", name: "partitioned", value: "3", path: "/", secure: true, partitionKey: { topLevelSite: "https://b.com" } },
++  ];
++  for (let text of [list, { cookies: list }].map(d => JSON.stringify(d))) {
++    let cookies = await importText(text);
++    Assert.equal(cookies.size, 2, "Partitioned cookies are left out");
++    Assert.equal(cookies.get("wide").host, ".a.com");
++    Assert.equal(cookies.get("wide").sameSite, Ci.nsICookie.SAMESITE_NONE);
++    Assert.ok(cookies.get("wide").isHttpOnly);
++    Assert.equal(cookies.get("narrow").host, "a.com");
++    Assert.equal(cookies.get("narrow").sameSite, Ci.nsICookie.SAMESITE_LAX);
++    Assert.ok(cookies.get("narrow").isSession);
++  }
++});
++
++add_task(async function test_invalid() {
++  for (let text of ["", "hello", "{broken", "[]"]) {
++    await Assert.rejects(importText(text), /cookies/, `Rejects "${text}"`);
++  }
++  Services.cookies.removeAll();
++});
+diff --git a/browser/components/migration/tests/unit/test_import_extensions.js b/browser/components/migration/tests/unit/test_import_extensions.js
+new file mode 100644
+index 0000000000..7854c57c5b
+--- /dev/null
++++ b/browser/components/migration/tests/unit/test_import_extensions.js
+@@ -0,0 +1,99 @@
++/* Any copyright is dedicated to the Public Domain.
++http://creativecommons.org/publicdomain/zero/1.0/ */
++
++"use strict";
++
++const { listChromeExtensions } = ChromeUtils.importESModule(
++  "moz-src:///browser/components/migration/ChromeProfileMigrator.sys.mjs"
++);
++const { FirefoxImportMigrator } = ChromeUtils.importESModule(
++  "moz-src:///browser/components/migration/FirefoxImportMigrator.sys.mjs"
++);
++const { MigrationUtils } = ChromeUtils.importESModule(
++  "moz-src:///browser/components/migration/MigrationUtils.sys.mjs"
++);
++const { Sqlite } = ChromeUtils.importESModule(
++  "resource://gre/modules/Sqlite.sys.mjs"
++);
++
++function tempDir() {
++  return IOUtils.createUniqueDirectory(PathUtils.tempDir, "import-test");
++}
++
++add_task(async function test_listChromeExtensions() {
++  let profile = await tempDir();
++  let settings = {};
++  let add = async (letter, manifest, entry) => {
++    let id = letter.repeat(32);
++    let dir = PathUtils.join(profile, "Extensions", id, "1.0_0");
++    await IOUtils.makeDirectory(dir);
++    await IOUtils.writeJSON(PathUtils.join(dir, "manifest.json"), manifest);
++    if (entry) {
++      settings[id] = entry;
++    }
++  };
++  await add("a", { name: "On" }, { location: 1, disable_reasons: [] });
++  await add("b", { name: "Off" }, { location: 1, disable_reasons: [1] });
++  await add("c", { name: "Off, old format" }, { state: 0 });
++  await add("d", { name: "Built in" }, { was_installed_by_default: true });
++  await add("e", { name: "Theme", theme: {} }, { location: 1 });
++  await add("f", { name: "Uninstalled" });
++  await IOUtils.writeJSON(PathUtils.join(profile, "Secure Preferences"), {
++    extensions: { settings },
++  });
++  let found = await listChromeExtensions(profile);
++  Assert.deepEqual(
++    found.map(e => e.name),
++    ["On"]
++  );
++  Assert.deepEqual(await listChromeExtensions(await tempDir()), []);
++  await IOUtils.remove(profile, { recursive: true });
++});
++
++add_task(async function test_firefox() {
++  let root = await tempDir();
++  let profile = PathUtils.join(root, "Profiles", "x.default");
++  await IOUtils.makeDirectory(profile);
++  await IOUtils.writeUTF8(
++    PathUtils.join(root, "profiles.ini"),
++    "[General]\r\nVersion=2\r\n\r\n[Profile0]\r\nName=main\r\nIsRelative=1\r\nPath=Profiles/x.default\r\n\r\n[Profile1]\r\nName=empty\r\nIsRelative=1\r\nPath=Profiles/none\r\n"
++  );
++  let soon = Date.now() + 86400000;
++  let db = await Sqlite.openConnection({
++    path: PathUtils.join(profile, "cookies.sqlite"),
++  });
++  await db.execute(
++    "CREATE TABLE moz_cookies (originAttributes, name, value, host, path, expiry, isSecure, isHttpOnly, sameSite)"
++  );
++  for (let [attributes, name, expiry] of [
++    ["", "keep", soon],
++    ["", "expired", 1000],
++    ["^userContextId=1", "container", soon],
++  ]) {
++    await db.execute(
++      "INSERT INTO moz_cookies VALUES (?, ?, 'v', '.fx.example', '/', ?, 1, 1, 1)",
++      [attributes, name, expiry]
++    );
++  }
++  await db.setSchemaVersion(17);
++  await db.close();
++
++  let migrator = new FirefoxImportMigrator();
++  migrator._root = () => root;
++  let profiles = await migrator.getSourceProfiles();
++  Assert.deepEqual(profiles, [{ id: profile, name: "main" }]);
++  let [cookies, ...others] = await migrator.getResources(profiles[0]);
++  Assert.equal(cookies.type, MigrationUtils.resourceTypes.COOKIES);
++  Assert.equal(others.length, 0, "No extensions.json, no extensions");
++  let result = await new Promise(resolve =>
++    cookies.migrate((success, details) => resolve([success, details.message]))
++  );
++  Assert.deepEqual(result, [true, "1 imported"]);
++  let found = Services.cookies.getCookiesFromHost("fx.example", {});
++  Assert.deepEqual(
++    found.map(c => c.name),
++    ["keep"]
++  );
++  Services.cookies.removeAll();
++  await IOUtils.remove(root, { recursive: true });
++});
+diff --git a/browser/components/migration/tests/unit/xpcshell.toml b/browser/components/migration/tests/unit/xpcshell.toml
+index bb9171b3c0..fc7de1af05 100644
+--- a/browser/components/migration/tests/unit/xpcshell.toml
++++ b/browser/components/migration/tests/unit/xpcshell.toml
+@@ -26,6 +26,8 @@ run-if = [
+ 
+ ["test_BookmarksFileMigrator.js"]
+ 
++["test_CookiesFileMigrator.js"]
++
+ ["test_ChromeMigrationUtils.js"]
+ 
+ ["test_ChromeMigrationUtils_path.js"]
+@@ -107,4 +109,6 @@ run-if = [
+   "os == 'mac'",
+ ]
+ 
++["test_import_extensions.js"]
++
+ ["test_fx_telemetry.js"]
 diff --git a/browser/components/newtab/AboutNewTabRedirector.sys.mjs b/browser/components/newtab/AboutNewTabRedirector.sys.mjs
 index 33ebe5111a..d255b0b88c 100644
 --- a/browser/components/newtab/AboutNewTabRedirector.sys.mjs
@@ -8077,10 +8953,10 @@ index e1dd88342e..d35c3fdf4e 100644
      }
 diff --git a/browser/content/celesta/boot.js b/browser/content/celesta/boot.js
 new file mode 100644
-index 0000000000..56d0b0fe39
+index 0000000000..5ad63e2f76
 --- /dev/null
 +++ b/browser/content/celesta/boot.js
-@@ -0,0 +1,126 @@
+@@ -0,0 +1,131 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -8158,6 +9034,11 @@ index 0000000000..56d0b0fe39
 +          }
 +        };
 +        load(FIRST);
++        // the GPU builds the shaders while the catalogue is read
++        document.body.lastElementChild.addEventListener("load", () => {
++          if (document.hidden || standin()) return;
++          if (["nebula", "stars"].includes(document.documentElement.dataset.CelestaBg ?? "nebula")) Space.prewarm(Bubbles.prewarm);
++        });
 +        /* the merged catalogue (sites.bin, ~102 MB): the page's own fetch of
 +           chrome:// content is unreliable in the privileged window, so the
 +           CelestaHome actor reads it in the parent and hands the bytes over
@@ -8209,10 +9090,10 @@ index 0000000000..56d0b0fe39
 +})();
 diff --git a/browser/content/celesta/bubbles.js b/browser/content/celesta/bubbles.js
 new file mode 100644
-index 0000000000..6b99de9e3a
+index 0000000000..c30ae343f6
 --- /dev/null
 +++ b/browser/content/celesta/bubbles.js
-@@ -0,0 +1,777 @@
+@@ -0,0 +1,875 @@
 +/* ============================================================
 +   Every site as a GPU circle (outline, faint fill, soft glow): one
 +   instanced draw call, redrawn when the camera moves and a few times a
@@ -8234,14 +9115,15 @@ index 0000000000..6b99de9e3a
 +uniform vec2 uRes;    // canvas size, CSS px
 +uniform vec4 uSpin[128];  // per motion group: cos, sin of its turn and its shift (graph.js updateSpin)
 +vec2 spin(vec2 p, float g) { vec4 t = uSpin[int(g + 0.5)]; return vec2(t.x * p.x - t.y * p.y, t.y * p.x + t.x * p.y) + t.zw; }
-+uniform highp sampler2D uOff, uOffPrev;   // per site: how far it is pushed, in its group's frame (graph.js OFF), and before
++uniform highp sampler2D uOff, uOffPrev;   // per site: how far it is pushed, in its group's frame (graph.js OFF), and before (the belt, past the end, never is)
 +uniform float uOffT;                       // 0..1 from the previous push to this one (graph.js offMix)
-+vec2 off(float i) { int k = int(i + 0.5); ivec2 c = ivec2(k & 1023, k >> 10); return mix(texelFetch(uOffPrev, c, 0).xy, texelFetch(uOff, c, 0).xy, uOffT); }
++vec2 off(float i) { int k = int(i + 0.5); ivec2 c = ivec2(k & 1023, k >> 10); if (c.y >= textureSize(uOff, 0).y) return vec2(0.0); return mix(texelFetch(uOffPrev, c, 0).xy, texelFetch(uOff, c, 0).xy, uOffT); }
 +uniform vec2 uPan;
 +uniform float uZoom;
 +uniform float uHover;   // site index under the pointer, or -1
 +uniform float uLocked;  // site index of the lock-on target, or -1
 +uniform float uWarp;    // 1 while diving into a site: the rest dims
++uniform float uBase;    // index of the first site of this draw call
 +out vec2 vP;
 +out float vR;
 +out vec3 vCol;
@@ -8255,7 +9137,7 @@ index 0000000000..6b99de9e3a
 +  return l - a * clamp(min(k - 3.0, 9.0 - k), -1.0, 1.0);
 +}
 +void main() {
-+  float id = float(gl_InstanceID);
++  float id = uBase + float(gl_InstanceID);
 +  vHot = id == uLocked ? 2.0 : id == uHover ? 1.0 : 0.0;   // hovered and locked bubbles grow and glow
 +  float r = max(aSite.z * uZoom, 0.7) * (vHot > 1.5 ? 1.35 : vHot > 0.5 ? 1.14 : 1.0);
 +  float sr = aSite.z * uZoom;                        // on-screen radius before the minimum clamp
@@ -8313,9 +9195,9 @@ index 0000000000..6b99de9e3a
 +uniform float uTime;
 +uniform vec4 uSpin[128];  // per motion group: cos, sin of its turn and its shift (graph.js updateSpin)
 +vec2 spin(vec2 p, float g) { vec4 t = uSpin[int(g + 0.5)]; return vec2(t.x * p.x - t.y * p.y, t.y * p.x + t.x * p.y) + t.zw; }
-+uniform highp sampler2D uOff, uOffPrev;   // per site: how far it is pushed, in its group's frame (graph.js OFF), and before
++uniform highp sampler2D uOff, uOffPrev;   // per site: how far it is pushed, in its group's frame (graph.js OFF), and before (the belt, past the end, never is)
 +uniform float uOffT;                       // 0..1 from the previous push to this one (graph.js offMix)
-+vec2 off(float i) { int k = int(i + 0.5); ivec2 c = ivec2(k & 1023, k >> 10); return mix(texelFetch(uOffPrev, c, 0).xy, texelFetch(uOff, c, 0).xy, uOffT); }
++vec2 off(float i) { int k = int(i + 0.5); ivec2 c = ivec2(k & 1023, k >> 10); if (c.y >= textureSize(uOff, 0).y) return vec2(0.0); return mix(texelFetch(uOffPrev, c, 0).xy, texelFetch(uOff, c, 0).xy, uOffT); }
 +uniform vec2 uRes;
 +uniform vec2 uPan;
 +uniform float uZoom;
@@ -8363,9 +9245,9 @@ index 0000000000..6b99de9e3a
 +uniform vec2 uRes;
 +uniform vec4 uSpin[128];  // per motion group: cos, sin of its turn and its shift (graph.js updateSpin)
 +vec2 spin(vec2 p, float g) { vec4 t = uSpin[int(g + 0.5)]; return vec2(t.x * p.x - t.y * p.y, t.y * p.x + t.x * p.y) + t.zw; }
-+uniform highp sampler2D uOff, uOffPrev;   // per site: how far it is pushed, in its group's frame (graph.js OFF), and before
++uniform highp sampler2D uOff, uOffPrev;   // per site: how far it is pushed, in its group's frame (graph.js OFF), and before (the belt, past the end, never is)
 +uniform float uOffT;                       // 0..1 from the previous push to this one (graph.js offMix)
-+vec2 off(float i) { int k = int(i + 0.5); ivec2 c = ivec2(k & 1023, k >> 10); return mix(texelFetch(uOffPrev, c, 0).xy, texelFetch(uOff, c, 0).xy, uOffT); }
++vec2 off(float i) { int k = int(i + 0.5); ivec2 c = ivec2(k & 1023, k >> 10); if (c.y >= textureSize(uOff, 0).y) return vec2(0.0); return mix(texelFetch(uOffPrev, c, 0).xy, texelFetch(uOff, c, 0).xy, uOffT); }
 +uniform vec2 uPan;
 +uniform float uZoom;
 +uniform float uHover;
@@ -8392,6 +9274,15 @@ index 0000000000..6b99de9e3a
 +out vec4 o;
 +void main() { o = vCol * (1.0 - abs(vAcross)); }`;
 +  const EDGE_STRIDE = 10;
++
++  /* a picture of the belt (drawSites), laid over the clusters */
++  const LAYER_VS = `#version 300 es
++void main() { gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0); }`;
++  const LAYER_FS = `#version 300 es
++precision mediump float;
++uniform sampler2D uLayer;
++out vec4 o;
++void main() { o = texelFetch(uLayer, ivec2(gl_FragCoord.xy), 0); }`;
 +  const ATLAS = 2048;
 +
 +  /* profiling mode: how long each program took to build, and per frame how
@@ -8427,9 +9318,7 @@ index 0000000000..6b99de9e3a
 +    function drawStars(m) {
 +      if (sfail || typeof Space === "undefined") return;
 +      if (!sprog) {
-+        const mk = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
-+        const vs = mk(gl.VERTEX_SHADER, Space.STAR_VS), fs = mk(gl.FRAGMENT_SHADER, Space.STAR_FS), p = gl.createProgram();
-+        gl.attachShader(p, vs); gl.attachShader(p, fs); gl.linkProgram(p);
++        const p = built.stars;
 +        if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { console.error("star shader:", gl.getProgramInfoLog(p)); sfail = true; return; }
 +        gl.useProgram(p);
 +        const SU = {};
@@ -8476,24 +9365,99 @@ index 0000000000..6b99de9e3a
 +      gl.useProgram(prog);
 +      gl.bindVertexArray(vao);
 +    }
++    /* Only what is in view is drawn: runs (graph.js siteRuns) are circles of
++       sites that turn together and have consecutive indices. The belt is most
++       of the sites and crawls (a few px a second), so while the camera is
++       still it is drawn into a texture, and again once it has moved a third
++       of a pixel; the clusters are drawn every frame. */
++    let runs = null, beltRun = 0, beltR = 0, site = {}, layer = null, layerTurn = null, layerCam = "";
++    function inView(m, i, end) {
++      const out = [], w = gl.canvas.width / devScale, h = gl.canvas.height / devScale;
++      for (; i < end; i++) {
++        const q = runs[i], [c, s, tx, ty] = m.spin.subarray(4 * q.g, 4 * q.g + 4);
++        const x = m.pan[0] + (c * q.x - s * q.y + tx) * m.zoom, y = m.pan[1] + (s * q.x + c * q.y + ty) * m.zoom;
++        const r = (q.r + m.push) * m.zoom + 10;
++        if (x + r < 0 || x - r > w || y + r < 0 || y - r > h) continue;
++        const prev = out.at(-1);
++        if (prev && prev[0] + prev[1] === q.from) prev[1] += q.n; else out.push([q.from, q.n]);
++      }
++      return out;
++    }
++    function drawRun([from, n]) {
++      const at = from * STRIDE * 4;
++      gl.vertexAttribPointer(site.site, 4, gl.FLOAT, false, STRIDE * 4, at);
++      gl.vertexAttribPointer(site.risk, 1, gl.FLOAT, false, STRIDE * 4, at + 16);
++      gl.vertexAttribPointer(site.cat, 1, gl.FLOAT, false, STRIDE * 4, at + 20);
++      gl.uniform1f(U.uBase, from);
++      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
++    }
++    function drawSites(m) {
++      if (!runs || !m.spin) { drawRun([0, count]); return; }
++      inView(m, 0, beltRun).forEach(drawRun);
++      const belt = inView(m, beltRun, runs.length), cam = m.pan + "," + m.zoom, still = cam === layerCam;
++      layerCam = cam;
++      if (!still) layerTurn = null;
++      if (!belt.length) return;
++      if (!still || !gl.getProgramParameter(built.layer, gl.LINK_STATUS)) { belt.forEach(drawRun); return; }
++      const o = 4 * runs[beltRun].g, c = m.spin[o], s = m.spin[o + 1];
++      if (!layerTurn || Math.hypot(c - layerTurn[0], s - layerTurn[1]) * beltR * m.zoom * devScale > 1 / 3) {
++        gl.activeTexture(gl.TEXTURE3);
++        if (!layer) {
++          layer = { tex: gl.createTexture(), fb: gl.createFramebuffer() };
++          gl.bindTexture(gl.TEXTURE_2D, layer.tex);
++          gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, gl.canvas.width, gl.canvas.height);
++          gl.bindFramebuffer(gl.FRAMEBUFFER, layer.fb);
++          gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, layer.tex, 0);
++          gl.useProgram(built.layer);
++          gl.uniform1i(gl.getUniformLocation(built.layer, "uLayer"), 3);
++          gl.useProgram(prog);
++        }
++        gl.activeTexture(gl.TEXTURE0);
++        gl.bindFramebuffer(gl.FRAMEBUFFER, layer.fb);
++        gl.clear(gl.COLOR_BUFFER_BIT);
++        belt.forEach(drawRun);
++        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
++        layerTurn = [c, s];
++      }
++      gl.useProgram(built.layer);
++      gl.bindVertexArray(null);
++      gl.drawArrays(gl.TRIANGLES, 0, 3);
++      gl.useProgram(prog);
++      gl.bindVertexArray(vao);
++    }
++    /* Asking for a program's link status waits until the GPU process has built
++       it. All are sent off here, and asked about when they are first needed. */
++    let built = null;
++    function build(canvas) {
++      gl = canvas.getContext("webgl2", { antialias: false, premultipliedAlpha: true, depth: false, stencil: false,
++                                         powerPreference: "low-power" });
++      if (!gl) return;
++      const program = (vsSrc, fsSrc) => {
++        const p = gl.createProgram();
++        for (const [type, src] of [[gl.VERTEX_SHADER, vsSrc], [gl.FRAGMENT_SHADER, fsSrc]]) {
++          const s = gl.createShader(type);
++          gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(p, s);
++        }
++        gl.linkProgram(p);
++        return p;
++      };
++      built = { bubbles: program(VS, FS), names: program(LABEL_VS, LABEL_FS), links: program(EDGE_VS, EDGE_FS), layer: program(LAYER_VS, LAYER_FS),
++                stars: typeof Space === "undefined" ? null : program(Space.STAR_VS, Space.STAR_FS) };
++      gl.flush();
++    }
 +    return (m) => {
++      if (m.build) { build(m.build); return; }
 +      if (m.canvas) {
-+        gl = m.canvas.getContext("webgl2", { antialias: false, premultipliedAlpha: true, depth: false, stencil: false,
-+                                             powerPreference: "low-power" });
++        if (!built) build(m.canvas);
 +        if (!gl) { postMessage({ ok: false }); return; }
-+        const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
-+        let built = performance.now();
-+        const vs = sh(gl.VERTEX_SHADER, VS), fs = sh(gl.FRAGMENT_SHADER, FS);
-+        prog = gl.createProgram();
-+        gl.attachShader(prog, vs);
-+        gl.attachShader(prog, fs);
-+        gl.linkProgram(prog);
++        let waited = performance.now();
++        prog = built.bubbles;
 +        if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
-+          postMessage({ ok: false, log: gl.getShaderInfoLog(vs) || gl.getShaderInfoLog(fs) || gl.getProgramInfoLog(prog) });
++          postMessage({ ok: false, log: gl.getAttachedShaders(prog).map((s) => gl.getShaderInfoLog(s)).find(Boolean) || gl.getProgramInfoLog(prog) });
 +          gl = null;
 +          return;
 +        }
-+        perfData.shaders.bubbles = performance.now() - built;
++        perfData.shaders.bubbles = performance.now() - waited;
 +        gl.useProgram(prog);
 +        vao = gl.createVertexArray();
 +        gl.bindVertexArray(vao);
@@ -8504,34 +9468,22 @@ index 0000000000..6b99de9e3a
 +        gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
 +        inst = gl.createBuffer();
 +        gl.bindBuffer(gl.ARRAY_BUFFER, inst);
-+        const site = gl.getAttribLocation(prog, "aSite"), risk = gl.getAttribLocation(prog, "aRisk");
-+        gl.enableVertexAttribArray(site);
-+        gl.vertexAttribPointer(site, 4, gl.FLOAT, false, STRIDE * 4, 0);
-+        gl.vertexAttribDivisor(site, 1);
-+        gl.enableVertexAttribArray(risk);
-+        gl.vertexAttribPointer(risk, 1, gl.FLOAT, false, STRIDE * 4, 16);
-+        gl.vertexAttribDivisor(risk, 1);
-+        const cat = gl.getAttribLocation(prog, "aCat");
-+        gl.enableVertexAttribArray(cat);
-+        gl.vertexAttribPointer(cat, 1, gl.FLOAT, false, STRIDE * 4, 20);
-+        gl.vertexAttribDivisor(cat, 1);
++        site = { site: gl.getAttribLocation(prog, "aSite"), risk: gl.getAttribLocation(prog, "aRisk"), cat: gl.getAttribLocation(prog, "aCat") };
++        for (const loc of Object.values(site)) { gl.enableVertexAttribArray(loc); gl.vertexAttribDivisor(loc, 1); }   // drawRun points them
 +        gl.enable(gl.BLEND);
 +        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 +        gl.clearColor(0, 0, 0, 0);
-+        ["uRes", "uPan", "uZoom", "uHover", "uLocked", "uWarp", "uSpin", "uOffT"].forEach((n) => { U[n] = gl.getUniformLocation(prog, n); });
++        ["uRes", "uPan", "uZoom", "uHover", "uLocked", "uWarp", "uSpin", "uOffT", "uBase"].forEach((n) => { U[n] = gl.getUniformLocation(prog, n); });
 +        gl.uniform1f(U.uHover, -1);
 +        gl.uniform1f(U.uLocked, -1);
 +
-+        built = performance.now();
-+        lprog = gl.createProgram();
-+        gl.attachShader(lprog, sh(gl.VERTEX_SHADER, LABEL_VS));
-+        gl.attachShader(lprog, sh(gl.FRAGMENT_SHADER, LABEL_FS));
-+        gl.linkProgram(lprog);
++        waited = performance.now();
++        lprog = built.names;
 +        if (!gl.getProgramParameter(lprog, gl.LINK_STATUS)) {
 +          console.error("bubble names shader:", gl.getProgramInfoLog(lprog));
 +          lprog = null;
 +        } else {
-+          perfData.shaders.names = performance.now() - built;
++          perfData.shaders.names = performance.now() - waited;
 +          gl.useProgram(lprog);
 +          lvao = gl.createVertexArray();
 +          gl.bindVertexArray(lvao);
@@ -8561,16 +9513,13 @@ index 0000000000..6b99de9e3a
 +          gl.uniform1f(L.uLocked, -1);
 +          gl.uniform1i(L.uTex, 0);
 +        }
-+        built = performance.now();
-+        eprog = gl.createProgram();
-+        gl.attachShader(eprog, sh(gl.VERTEX_SHADER, EDGE_VS));
-+        gl.attachShader(eprog, sh(gl.FRAGMENT_SHADER, EDGE_FS));
-+        gl.linkProgram(eprog);
++        waited = performance.now();
++        eprog = built.links;
 +        if (!gl.getProgramParameter(eprog, gl.LINK_STATUS)) {
 +          console.error("bubble links shader:", gl.getProgramInfoLog(eprog));
 +          eprog = null;
 +        } else {
-+          perfData.shaders.links = performance.now() - built;
++          perfData.shaders.links = performance.now() - waited;
 +          gl.useProgram(eprog);
 +          evao = gl.createVertexArray();
 +          gl.bindVertexArray(evao);
@@ -8637,6 +9586,7 @@ index 0000000000..6b99de9e3a
 +        return;
 +      }
 +      if (m.labelState) {
++        layerTurn = null;
 +        for (const [p, u] of [[lprog, L], [eprog, E], [prog, U]]) {
 +          if (!p) continue;
 +          gl.useProgram(p);
@@ -8652,6 +9602,8 @@ index 0000000000..6b99de9e3a
 +        gl.canvas.width = m.size[0]; gl.canvas.height = m.size[1];
 +        devScale = m.size[0] / m.css[0];
 +        gl.viewport(0, 0, m.size[0], m.size[1]);
++        if (layer) { gl.deleteTexture(layer.tex); gl.deleteFramebuffer(layer.fb); layer = null; }
++        layerTurn = null;
 +        gl.uniform2f(U.uRes, m.css[0], m.css[1]);
 +        if (eprog) {
 +          gl.useProgram(eprog);
@@ -8670,6 +9622,12 @@ index 0000000000..6b99de9e3a
 +      if (m.sites) {
 +        gl.bufferData(gl.ARRAY_BUFFER, m.sites, gl.DYNAMIC_DRAW);
 +        count = m.sites.length / STRIDE;
++        layerTurn = null;
++        return;
++      }
++      if (m.runs) {
++        runs = m.runs; beltRun = m.beltRun;
++        beltR = Math.max(0, ...runs.slice(beltRun).map((q) => Math.hypot(q.x, q.y) + q.r));
 +        return;
 +      }
 +      if (m.off) {
@@ -8685,6 +9643,7 @@ index 0000000000..6b99de9e3a
 +        return;
 +      }
 +      if (m.hue) {
++        if (m.hue[0] >= (runs?.[beltRun]?.from ?? 0)) layerTurn = null;
 +        gl.bufferSubData(gl.ARRAY_BUFFER, (m.hue[0] * STRIDE + 3) * 4, new Float32Array([m.hue[1]]));
 +        return;
 +      }
@@ -8708,7 +9667,7 @@ index 0000000000..6b99de9e3a
 +        gl.useProgram(prog);
 +        gl.bindVertexArray(vao);
 +      }
-+      if (count) gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
++      if (count) drawSites(m);
 +      if (lcount) {
 +        gl.useProgram(lprog);
 +        gl.bindVertexArray(lvao);
@@ -8858,9 +9817,10 @@ index 0000000000..6b99de9e3a
 +  const born = new Map();
 +  let rasterPending = false;
 +
-+  /* list: { i: site index, x, y: its bubble's centre (world), cat: category index,
++  /* redraw false: the caller draws next.
++     list: { i: site index, x, y: its bubble's centre (world), cat: category index,
 +     dy: world px from there down to the name's top centre, text, en, dim } */
-+  function setLabels(list) {
++  function setLabels(list, redraw = true) {
 +    labels = list;
 +    if (!ok) return;
 +    if (!family) resetAtlas();
@@ -8884,7 +9844,7 @@ index 0000000000..6b99de9e3a
 +      pendingReset = false;
 +    }
 +    rasterPending = textBusy || missing.size > 0;
-+    if (last) draw(last.pan, last.zoom);
++    if (last && redraw) draw(last.pan, last.zoom);
 +  }
 +
 +  /* true while names are still being drawn or fading in: the page keeps drawing frames */
@@ -8902,17 +9862,29 @@ index 0000000000..6b99de9e3a
 +    if (last) draw(last.pan, last.zoom);
 +  }
 +
-+  function init() {
-+    const canvas = document.getElementById("bubbles");
-+    if (!canvas) return false;
++  function connect() {
 +    send = rendererMain((data) => {
 +      if (!data.ok) { if (data.log) console.error("bubbles shader:", data.log); return; }
 +      ok = true;
 +    });
++  }
++
++  /* starts building the shaders while the page's other scripts still load */
++  function prewarm() {
++    if (send) return;
++    connect();
++    send({ build: document.getElementById("bubbles") });
++  }
++
++  function init() {
++    const canvas = document.getElementById("bubbles");
++    if (!canvas) return false;
++    if (!send) connect();
 +    send({ canvas });
 +    if (!ok) return false;
 +    resize();
 +    if (sites) send({ sites });
++    if (runs) send(runs);
 +    if (offsets) send({ off: offsets, prev: prevOffsets, row0: 0, row1: 0 });
 +    if (edges) send({ edges });
 +    send({ labelState });
@@ -8940,7 +9912,14 @@ index 0000000000..6b99de9e3a
 +    offsets = off; prevOffsets = prev;
 +    if (ok) send({ off, prev, row0, row1 });
 +  }
-+  function setMotion(mix, still) { offT = mix; snap = still; }
++  function setMotion(mix, still, reach = 0) { offT = mix; snap = still; push = reach; }
++  /* list: { from, n: site indices, g: motion group, x, y, r: the circle they fill, unturned },
++     the belt's from beltRun on; every drawn site stays within r plus the largest push */
++  let runs = null, push = 0;
++  function setRuns(list, beltRun) {
++    runs = { runs: list, beltRun };
++    if (ok) send(runs);
++  }
 +  function setSites(data) {
 +    sites = data;
 +    if (ok) send({ sites });
@@ -8967,7 +9946,7 @@ index 0000000000..6b99de9e3a
 +  function draw(pan, zoom, turn = spin) {
 +    spin = turn;
 +    last = { pan: { x: pan.x, y: pan.y }, zoom };
-+    if (ok) send({ pan: [pan.x, pan.y], zoom, t: performance.now(), spin, offT, snap, sky: skyState(pan, zoom) });
++    if (ok) send({ pan: [pan.x, pan.y], zoom, t: performance.now(), spin, offT, snap, push, sky: skyState(pan, zoom) });
 +  }
 +
 +  /* draws like draw(), then resolves with that frame's { w, h, pixels }:
@@ -8977,7 +9956,7 @@ index 0000000000..6b99de9e3a
 +      if (!ok) { resolve(null); return; }
 +      spin = turn;
 +      last = { pan: { x: pan.x, y: pan.y }, zoom };
-+      send({ pan: [pan.x, pan.y], zoom, t: performance.now(), spin, offT, snap, sky: skyState(pan, zoom), shot: resolve });
++      send({ pan: [pan.x, pan.y], zoom, t: performance.now(), spin, offT, snap, push, sky: skyState(pan, zoom), shot: resolve });
 +    });
 +  }
 +
@@ -8988,7 +9967,7 @@ index 0000000000..6b99de9e3a
 +    return out;
 +  }
 +
-+  return { init, resize, setSites, setOffsets, setMotion, setHue, setDim, setLabels, setLabelState, setEdges, warmText, animating, draw, shot, perf, STRIDE, EDGE_STRIDE };
++  return { init, prewarm, resize, setSites, setRuns, setOffsets, setMotion, setHue, setDim, setLabels, setLabelState, setEdges, warmText, animating, draw, shot, perf, STRIDE, EDGE_STRIDE };
 +})();
 diff --git a/browser/content/celesta/celestaBarsChild.sys.mjs b/browser/content/celesta/celestaBarsChild.sys.mjs
 new file mode 100644
@@ -9100,10 +10079,10 @@ index 0000000000..47767d0156
 +export class CelestaMediaParent extends JSWindowActorParent {}
 diff --git a/browser/content/celesta/celestaChromeExtensions.sys.mjs b/browser/content/celesta/celestaChromeExtensions.sys.mjs
 new file mode 100644
-index 0000000000..b0ca7b4e25
+index 0000000000..f0345ddcf0
 --- /dev/null
 +++ b/browser/content/celesta/celestaChromeExtensions.sys.mjs
-@@ -0,0 +1,299 @@
+@@ -0,0 +1,330 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -9206,9 +10185,20 @@ index 0000000000..b0ca7b4e25
 +  } finally {
 +    await IOUtils.remove(zipPath, { ignoreAbsent: true });
 +  }
++  const manifest = await adaptFolder(dir, id);
++  const name = await nameOf(manifest, dir, id);
++  const permissions = [...(manifest.permissions || []), ...(manifest.host_permissions || [])].filter(p => typeof p == "string");
++  return { dir, name, permissions };
++}
++
++async function adaptFolder(dir, id) {
 +  const manifestPath = PathUtils.join(dir, "manifest.json");
 +  const manifest = adapt(await IOUtils.readJSON(manifestPath), id);
 +  await IOUtils.writeJSON(manifestPath, manifest);
++  return manifest;
++}
++
++export async function nameOf(manifest, dir, id) {
 +  let name = manifest.name || id;
 +  // a localized name: __MSG_appName__ from _locales
 +  const msg = /^__MSG_(\w+)__$/.exec(name);
@@ -9218,8 +10208,28 @@ index 0000000000..b0ca7b4e25
 +    const key = Object.keys(messages).find(k => k.toLowerCase() == msg[1].toLowerCase());
 +    name = messages[key]?.message || id;
 +  }
-+  const permissions = [...(manifest.permissions || []), ...(manifest.host_permissions || [])].filter(p => typeof p == "string");
-+  return { dir, name, permissions };
++  return name;
++}
++
++/* Installs an extension another Chromium browser has already unpacked, from a
++   copy of its folder. */
++export async function installCopy(id, source) {
++  if (await lazy.AddonManager.getAddonByID(id + ID_SUFFIX)) {
++    return;
++  }
++  const dir = PathUtils.join(folder(), id);
++  await IOUtils.makeDirectory(folder());
++  await IOUtils.remove(dir, { recursive: true, ignoreAbsent: true });
++  try {
++    await IOUtils.copy(source, dir, { recursive: true });
++    await IOUtils.remove(PathUtils.join(dir, "_metadata"), { recursive: true, ignoreAbsent: true });
++    await adaptFolder(dir, id);
++    await install(dir);
++  } catch (ex) {
++    // restoreAll would try a broken one again at every start
++    await IOUtils.remove(dir, { recursive: true, ignoreAbsent: true });
++    throw ex;
++  }
 +}
 +
 +export async function install(dir) {
@@ -9525,7 +10535,7 @@ index 0000000000..117381b29a
 +}
 diff --git a/browser/content/celesta/celestaHomeChild.sys.mjs b/browser/content/celesta/celestaHomeChild.sys.mjs
 new file mode 100644
-index 0000000000..9e218a66de
+index 0000000000..c12249392a
 --- /dev/null
 +++ b/browser/content/celesta/celestaHomeChild.sys.mjs
 @@ -0,0 +1,402 @@
@@ -9879,8 +10889,8 @@ index 0000000000..9e218a66de
 +      win.dispatchEvent(new win.Event("Celesta-dataset-ready"));
 +      // a load storm of this size leaves plenty of garbage behind; collect it
 +      // once the page has settled (a precise GC pauses in small slices)
-+      setTimeout(() => {
-+        if (win.closed || datasetBin == null) return;
++      win.setTimeout(() => {
++        if (win.closed) return;
 +        try {
 +          Cu.schedulePreciseGC(() => say("gc settled"));
 +        } catch (e2) {
@@ -15081,10 +16091,10 @@ index 0000000000..cad8621b82
 +};
 diff --git a/browser/content/celesta/graph.js b/browser/content/celesta/graph.js
 new file mode 100644
-index 0000000000..d0ba8a0060
+index 0000000000..c14a866771
 --- /dev/null
 +++ b/browser/content/celesta/graph.js
-@@ -0,0 +1,2849 @@
+@@ -0,0 +1,2882 @@
 +/* ============================================================
 +   Star network graph + right-click floating omnibox
 +   World coordinates: (0,0) = viewport center at scale 1
@@ -15201,11 +16211,39 @@ index 0000000000..d0ba8a0060
 +    q.field = null;
 +    parts.push(q);
 +  }
-+  for (const n of ringNodes) if ((n._i !== undefined && IS_OTHER ? !!IS_OTHER[n._i] : n.cat === "other")) n.idx = idx++;
-+  OFF = new Float32Array(Math.ceil(idx / 1024) * 1024 * 2);
++  // only the clusters' sites are ever pushed
++  OFF = new Float32Array(Math.max(1, Math.ceil(idx / 1024)) * 1024 * 2);
++  siteRuns = parts.map((q) => ({ from: q.gi[0], n: q.n, g: q.g, x: q.p0.x, y: q.p0.y, r: q.r }));
++  beltRun = siteRuns.length;
++  tileBelt(idx);
 +  OFFP = new Float32Array(OFF.length);
 +  spinLast = spinClock;
 +  updateSpin();
++}
++/* The sites as circles of consecutive indices, for drawing only those in view
++   (bubbles.js inView): each cluster, then the belt cut into tiles, sectors by
++   rings, whose sites get the remaining indices tile by tile. */
++let siteRuns = [], beltRun = 0;
++const SECTORS = 128, RINGS = 4;
++function tileBelt(idx) {
++  const belt = ringNodes.filter((n) => n.ci === BELT);
++  const X = (n) => (n._i !== undefined && HOME_X ? HOME_X[n._i] : n.home.x), Y = (n) => (n._i !== undefined && HOME_Y ? HOME_Y[n._i] : n.home.y);
++  let lo = Infinity, hi = 0;
++  const reach = Float64Array.from(belt, (n) => { const r = Math.hypot(X(n), Y(n)); lo = Math.min(lo, r); hi = Math.max(hi, r); return r; });
++  const tiles = Array.from({ length: SECTORS * RINGS }, () => ({ from: 0, n: 0, g: BELT, x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }));
++  const tile = Uint16Array.from(belt, (n, i) => {
++    const x = X(n), y = Y(n);
++    const k = Math.min(SECTORS - 1, Math.floor((Math.atan2(y, x) / (2 * Math.PI) + 0.5) * SECTORS)) * RINGS
++      + Math.min(RINGS - 1, Math.floor(((reach[i] - lo) / (hi - lo || 1)) * RINGS));
++    const q = tiles[k];
++    q.n++; q.x0 = Math.min(q.x0, x); q.x1 = Math.max(q.x1, x); q.y0 = Math.min(q.y0, y); q.y1 = Math.max(q.y1, y);
++    return k;
++  });
++  const next = tiles.map((q) => { q.from = idx; idx += q.n; return q.from; });
++  belt.forEach((n, i) => { n.idx = next[tile[i]]++; });
++  for (const { from, n, g, x0, y0, x1, y1 } of tiles) {
++    if (n) siteRuns.push({ from, n, g, x: (x0 + x1) / 2, y: (y0 + y1) / 2, r: Math.hypot(x1 - x0, y1 - y0) / 2 });
++  }
 +}
 +/* The pushes run in a worker (physics): it builds the clusters' shapes once
 +   the page is ready and, each time the clock has moved on, takes where the
@@ -15250,6 +16288,7 @@ index 0000000000..d0ba8a0060
 +   where it is now: the rows still on their way (pushed last time) and the
 +   new ones start from what is drawn. */
 +let offRows = new Uint8Array(0);
++let maxPush = 0;
 +function applyOffsets({ gi, off }) {
 +  if (!gi.length) return;
 +  const f = offMix, rows = new Uint8Array(OFF.length / 2048), was = offRows.length === rows.length ? offRows : rows;
@@ -15261,6 +16300,7 @@ index 0000000000..d0ba8a0060
 +  for (let k = 0; k < gi.length; k++) {
 +    const i = gi[k];
 +    OFF[2 * i] = off[2 * k]; OFF[2 * i + 1] = off[2 * k + 1];
++    maxPush = Math.max(maxPush, Math.hypot(off[2 * k], off[2 * k + 1]));
 +  }
 +  for (let r = 0; r < rows.length; r++) {
 +    if (!rows[r] && !was[r]) continue;
@@ -15281,7 +16321,8 @@ index 0000000000..d0ba8a0060
 +  for (const n of domNodes) n.el.style.translate = `${n.home.x + offX(n.idx)}px ${n.home.y + offY(n.idx)}px`;
 +  return true;
 +}
-+const offX = (i) => OFFP[2 * i] + (OFF[2 * i] - OFFP[2 * i]) * offMix, offY = (i) => OFFP[2 * i + 1] + (OFF[2 * i + 1] - OFFP[2 * i + 1]) * offMix;
++const pushOf = (k) => (k < OFF.length ? OFFP[k] + (OFF[k] - OFFP[k]) * offMix : 0);   // the belt has none
++const offX = (i) => pushOf(2 * i), offY = (i) => pushOf(2 * i + 1);
 +/* A cluster's bubbles in its own frame (layout position - p0), in buckets
 +   (bk: centre x, y, reach, first site, end; sites reordered to match; keys:
 +   bucket grid key -> bucket; big: its biggest bubble; boff: its largest push) */
@@ -16686,7 +17727,6 @@ index 0000000000..d0ba8a0060
 +  const N = graphNodes.length, T_SLICE = 120;
 +  const pack = !!PACK, rows = pack ? PACK.rows : null;
 +  const numRow = (v) => (v === 4294967295 ? 0 : v);
-+  const popRow = pack ? (n) => numRow(rows[n._i * 8 + 4]) : (n) => n.pop;
 +  const hueRow = pack && NODE_HUE ? (n) => (NODE_HUE[n._i] === 32767 ? 255 : NODE_HUE[n._i]) : (n) => n.hue ?? 230;
 +  const riskRow = pack ? (n) => rows[n._i * 8 + 5] : (n) => (n.risk ? 1 : undefined);
 +  let i = 0;
@@ -16706,19 +17746,18 @@ index 0000000000..d0ba8a0060
 +      const grid = grids[n.ci] || (grids[n.ci] = new Map());
 +      const cx = Math.floor(hx / GRID), cy = Math.floor(hy / GRID), k = (cx + 32768) * 65536 + cy + 32768;
 +      let cell = grid.get(k);
-+      if (!cell) grid.set(k, (cell = { x0: cx * GRID, y0: cy * GRID, x1: (cx + 1) * GRID, y1: (cy + 1) * GRID, list: [] }));
++      if (!cell) grid.set(k, (cell = { x0: cx * GRID, y0: cy * GRID, x1: (cx + 1) * GRID, y1: (cy + 1) * GRID, list: [], max: 0, sorted: false }));
 +      cell.list.push(n);
++      if (size > cell.max) cell.max = size;
 +      if (size > maxBubble) maxBubble = size;
 +      i++;
 +    }
 +    if (i < N) { setTimeout(fill, 0); return; }
-+    // the cells' lists stay biggest-first so callers can stop at small ones
 +    const finish = () => {
-+      grids.forEach((grid, g) => {
-+        groupCells[g] = [...grid.values()];
-+        for (const cell of groupCells[g]) if (cell.list.length > 1) cell.list.sort((a, b) => popRow(b) - popRow(a));
-+      });
++      grids.forEach((grid, g) => { groupCells[g] = [...grid.values()]; });
 +      Bubbles.setSites(data);
++      // a hovered or locked bubble's glow reaches 4.4 times its radius
++      Bubbles.setRuns(siteRuns.map((q) => ({ ...q, r: q.r + 2.2 * maxBubble })), beltRun);
 +      Bubbles.setOffsets(OFF, 0, 0);
 +      // the links, drawn on the GPU under the bubbles
 +      const lines = new Float32Array(EDGES.length * Bubbles.EDGE_STRIDE);
@@ -16749,7 +17788,9 @@ index 0000000000..d0ba8a0060
 +    }
 +    q0 -= reach; q1 += reach; p0 -= reach; p1 += reach;
 +    for (const cell of cells) {
-+      if (cell.x1 < q0 || cell.x0 > q1 || cell.y1 < p0 || cell.y0 > p1) continue;
++      if (cell.max < min || cell.x1 < q0 || cell.x0 > q1 || cell.y1 < p0 || cell.y0 > p1) continue;
++      // biggest first, so the loop can stop at small ones; most cells never get here
++      if (!cell.sorted) { cell.list.sort((a, b) => b.pop - a.pop); cell.sorted = true; }
 +      for (const n of cell.list) {
 +        if (bubbleSize(n) < min) break;
 +        const oi = n._i, nx = oi !== undefined && HOME_X ? HOME_X[oi] : n.home.x, ny = oi !== undefined && HOME_Y ? HOME_Y[oi] : n.home.y;
@@ -16780,12 +17821,12 @@ index 0000000000..d0ba8a0060
 +
 +/* the names of the sites on screen, drawn on the GPU with the bubbles: the
 +   name's top centre sits 9 world px under its bubble */
-+function pushLabels() {
++function pushLabels(redraw) {
 +  Bubbles.setLabels([...shown].map((n) => ({
 +    i: n.idx, x: n.home.x, y: n.home.y, cat: n.ci,
 +    dy: bubbleSize(n) / 2, text: n.name, en: n.en,
 +    dim: filterTags.length > 0 && !matchesTags(n),
-+  })));
++  })), redraw);
 +}
 +
 +/* ---------------- right-click: floating omnibox ---------------- */
@@ -17293,7 +18334,7 @@ index 0000000000..d0ba8a0060
 +/* ---------------- animation loop ----------------
 +   Runs only while something changes (camera, warp, pointer, hover): an idle
 +   page schedules no frames at all. kick() starts it again. */
-+let framePending = false, lastCamMoveAt = 0, spinDue = true;
++let framePending = false, lastCamMoveAt = 0, spinDue = true, turnedAt = -1e9;
 +// Pans, zooms and dives draw at up to 120 frames a second; the galaxy's own
 +// motion alone at the rate set in Settings > Home and startup (120, 60 or 30,
 +// read each frame), and at most 8 once nobody has touched it for a while
@@ -17434,9 +18475,11 @@ index 0000000000..d0ba8a0060
 +  if (camMoved) { lastCamMoveAt = t; stepPhysics(performance.now()); }
 +  // the galaxy turns every frame, from the frame's own time (a tick at a
 +  // time stepped); HTML and GPU take the same turn
-+  const turned = spinDue || !!warp || moving, turn = turned || camMoved;
-+  const easing = easeOffsets(t);
-+  Bubbles.setMotion(offMix, !moving && !camMoved && !easing);
++  // a frame that only follows the pointer turns nothing until the next turn is due
++  const turned = spinDue || !!warp || (moving && (camMoved || t - turnedAt >= motionMs() - 2.5)), turn = turned || camMoved;
++  if (turned) turnedAt = t;
++  const easing = (turn || !moving) && easeOffsets(t);
++  Bubbles.setMotion(offMix, !moving && !camMoved && !easing, maxPush);
 +  if (turned) {
 +    spinDue = false;
 +    updateSpin(t);
@@ -17465,7 +18508,7 @@ index 0000000000..d0ba8a0060
 +      if (!shown.has(n)) { changed = true; tintFromCache(n); }
 +    }
 +    shown = next;
-+    if (changed) pushLabels();
++    if (changed) pushLabels(false);
 +    Bubbles.draw(pan, zoom, spinTable);
 +  }
 +  if (checkNear) {
@@ -17490,7 +18533,7 @@ index 0000000000..d0ba8a0060
 +  }
 +  if (turn) showSubLabels();
 +  const fading = Bubbles.animating(performance.now());
-+  if (fading && !camMoved) Bubbles.draw(pan, zoom);
++  if (fading && !turn && !easing) Bubbles.draw(pan, zoom);
 +  // the sky moves with the same frame as the bubbles, not its own timer: the
 +  // timer drew at a different cadence, and the sky visibly trailed the map
 +  if (skyOn && (camMoved || warp)) Space.draw(performance.now(), pan, zoom, true);
@@ -17615,13 +18658,13 @@ index 0000000000..d0ba8a0060
 +    const start = () => {
 +      if (skyShader !== undefined) return;
 +      skyShader = SETTINGS.CelestaShader || null;
-+      Space.init(null, null, skyShader);
++      Space.start(skyShader);
 +    };
 +    addEventListener("Celesta-background", start, { once: true });
 +    setTimeout(start, 2000);
 +  } else {
 +    skyShader = null;
-+    Space.init();
++    Space.start();
 +  }
 +  // the sky as a picture for the next start page and the other pages (CelestaHomeChild)
 +  if (SETTINGS.CelestaSnapFresh !== "true") {
@@ -19561,10 +20604,10 @@ index 0000000000..4d6fc8fdf4
 +Space.rendererMain();
 diff --git a/browser/content/celesta/space.js b/browser/content/celesta/space.js
 new file mode 100644
-index 0000000000..ac7f5a0962
+index 0000000000..bc0c20afe7
 --- /dev/null
 +++ b/browser/content/celesta/space.js
-@@ -0,0 +1,840 @@
+@@ -0,0 +1,867 @@
 +/* ============================================================
 +   space.js — WebGL fullscreen background for the home page
 +   Realistic procedural sky: domain-warped fbm nebulae with dark
@@ -19769,7 +20812,7 @@ index 0000000000..ac7f5a0962
 +uniform vec2  uOrigin;
 +flat out vec2 vCenter;
 +flat out vec3 vTint;
-+flat out vec3 vP;         /* brightness, strength, reach */
++flat out vec4 vP;         /* brightness, strength, reach, ray length */
 +flat out float vPart;     /* 0: the glow's square, 1 and 2: the horizontal and vertical ray */
 +flat out vec3 vAst;       /* this star's astigmatism: the axis (cos, sin) and the stretch */
 +out vec2 vPx;
@@ -19804,16 +20847,16 @@ index 0000000000..ac7f5a0962
 +  if (str < 0.002) return;                              /* too faint to show */
 +  /* each star is drawn only as far as it is visible: a square for the glow
 +     and a thin strip for each ray, not the whole reach */
-+  float sz = (0.4 + 0.8 * b) * k * (1.0 + 0.2 * uBig), rs = max(sz, 0.55), amp = min(1.0, sz * sz / 0.3), hs = max(sz, 0.8);
++  float sz = (0.4 + 0.8 * b) * min(k, pow(k, 0.55)) * (1.0 + 0.2 * uBig), rs = max(sz, 0.55), amp = min(1.0, sz * sz / 0.3), hs = max(sz, 0.8);
 +  /* astigmatism, random from star to star: a smear along an axis of its own */
-+  float aa = hash1(id + 31.7) * 3.14159, astig = 1.0 + 0.9 * hash1(id + 21.3);
-+  float a = str * (0.05 + 0.6 * b), s0 = 1.5 * str * amp, s1 = 0.06 * str;
-+  float Rh = a > 0.004 ? sqrt(10.0 * (pow(a / 0.004, 0.6667) - 1.0)) * hs : 0.0;
++  float aa = hash1(id + 31.7) * 3.14159, astig = 1.0 + 0.9 * hash1(id + 21.3) / max(k * k, 1.0);   /* zoomed in, a star is round */
++  float a = str * (0.05 + 0.8 * b), s0 = 1.8 * str * amp, s1 = 0.30 * b * str;
++  float Rh = a > 0.004 ? 1.6 * (pow(a / 0.004, 0.3846) - 1.0) * hs : 0.0;
 +  float Rc = s0 > 0.004 ? rs * sqrt(2.0 * log(s0 / 0.004)) : 0.0;
-+  float Rd = s1 > 0.004 ? k * sqrt(log(s1 / 0.004) / 0.014) : 0.0;
++  float Rd = s1 > 0.004 ? 6.0 * hs * log(s1 / 0.004) : 0.0;
 +  float Rg = min((max(max(Rh, Rc), Rd) + 2.0) * astig, reach);
-+  float La = (4.0 + 45.0 * b * b) * kb * uBig, wp = max(0.55, 0.25 * k);
-+  float r0 = 0.9 * str, Lr = uBig > 0.0 && r0 > 0.004 ? min(reach, 0.15 * La * (pow(r0 / 0.004, 0.7143) - 1.0)) : 0.0;
++  float La = (6.0 + 70.0 * b * b) * kb * uBig, wp = max(0.6, 0.2 * k);
++  float r0 = 1.1 * str, Lr = uBig > 0.0 && r0 > 0.004 ? min(reach, 0.15 * La * (pow(r0 / 0.004, 0.7143) - 1.0)) : 0.0;
 +  float hw = 4.0 * wp + 1.0;
 +  int part = gl_VertexID / 6, vi = gl_VertexID % 6;
 +  vec2 corner = vi == 0 || vi == 3 ? vec2(-1.0, -1.0) : vi == 1 ? vec2(1.0, -1.0) : vi == 2 ? vec2(-1.0, 1.0) : vi == 4 ? vec2(1.0, -1.0) : vec2(1.0, 1.0);
@@ -19828,14 +20871,14 @@ index 0000000000..ac7f5a0962
 +  vPx = p;
 +  vCenter = c;
 +  vTint = starTint(t);
-+  vP = vec3(b, str, reach);
++  vP = vec4(b, str, reach, Lr);
 +}
 +`;
 +  const STAR_FS = STAR_COMMON + `
 +in vec2 vPx;
 +flat in vec2 vCenter;
 +flat in vec3 vTint;
-+flat in vec3 vP;
++flat in vec4 vP;
 +flat in float vPart;
 +flat in vec3 vAst;
 +out vec4 o;
@@ -19845,25 +20888,27 @@ index 0000000000..ac7f5a0962
 +  vec2 sc = (vPx - 0.5 * uRes) / uRes.y;
 +  float astig = vAst.z;
 +  vec2 ur = vAst.xy, ut = vec2(-ur.y, ur.x);
-+  float d = length(off), dh = d / k, da = length(vec2(dot(off, ur), dot(off, ut) / astig));
++  float d = length(off), da = length(vec2(dot(off, ur), dot(off, ut) / astig));
 +  /* gaussian core and power-law halo (a point spread, not a disc); a star
 +     under 0.55 px is dimmed by its area, so it does not shimmer across pixels */
-+  float sz = (0.4 + 0.8 * b) * k * (1.0 + 0.2 * uBig), rs = max(sz, 0.55);
++  float sz = (0.4 + 0.8 * b) * min(k, pow(k, 0.55)) * (1.0 + 0.2 * uBig), rs = max(sz, 0.55);
 +  float amp = min(1.0, sz * sz / 0.3);
-+  float win = 1.0 - smoothstep(0.5 * reach, reach, d);
++  float win = max(1.0 - d * d / (reach * reach), 0.0); win *= win;   /* fades all the way out: no rim */
 +  float core = exp(-0.5 * da * da / (rs * rs)) / sqrt(astig);
-+  float hs = max(sz, 0.8), halo = pow(1.0 + da * da / (10.0 * hs * hs), -1.5);
-+  vec3 hot = mix(vTint, vec3(1.0), 0.35 * core);
++  float hs = max(sz, 0.8), halo = pow(1.0 + da / (1.6 * hs), -2.6), haze = exp(-d / (6.0 * hs));
++  /* white hot in the middle, the star's own colour, deeper, further out */
++  vec3 deep = vTint * vTint, hot = mix(vTint, vec3(1.0), 0.8 * core);
 +  vec3 c = vec3(0.0);
 +  if (vPart < 0.5) {
-+    c = hot * s * (1.5 * core * amp + (0.05 + 0.6 * b) * halo + 0.06 * exp(-dh * dh * 0.014)) * win;
++    c = s * (hot * 1.8 * core * amp + mix(deep, hot, halo) * (0.05 + 0.8 * b) * halo + deep * 0.30 * b * haze) * win;
 +  } else {
-+    /* a thin ray along one axis, longer for brighter stars, tapering */
-+    vec2 ao = abs(off);
-+    float La = (4.0 + 45.0 * b * b) * kb * uBig, wp = max(0.55, 0.25 * k);
-+    float ray = vPart < 1.5 ? exp(-0.5 * ao.y * ao.y / (wp * wp)) * pow(1.0 + ao.x / (0.15 * La), -1.4)
-+                            : exp(-0.5 * ao.x * ao.x / (wp * wp)) * pow(1.0 + ao.y / (0.15 * La), -1.4);
-+    c = hot * s * ray * 0.9 * win;
++    /* a needle along one axis, longer for brighter stars: it thins and fades to
++       a point; under 0.6 px it dims instead of thinning */
++    vec2 ao = vPart < 1.5 ? abs(off) : abs(off.yx);
++    float La = (6.0 + 70.0 * b * b) * kb * uBig, u = min(ao.x / vP.w, 1.0);
++    float wide = max(0.6, 0.2 * k) * (1.0 - 0.8 * u), wp = max(wide, 0.6);
++    float ray = exp(-0.5 * ao.y * ao.y / (wp * wp)) * (wide / wp) * pow(1.0 + ao.x / (0.15 * La), -1.4) * (1.0 - u * u);
++    c = mix(mix(vTint, vec3(1.0), 0.6), deep, sqrt(u)) * s * ray * 1.1;
 +  }
 +  /* the same curve and vignette as the nebula's pass, per star */
 +  vec3 col = 1.0 - exp(-max((c - 0.014) * 1.26, 0.0) * 1.12);
@@ -19935,11 +20980,16 @@ index 0000000000..ac7f5a0962
 +        if (m.snap) gl.canvas.convertToBlob({ type: "image/jpeg", quality: 0.85 }).then((snap) => postMessage({ snap }), () => {});
 +        return;
 +      }
-+      if (m.canvas || m.offscreen) {
-+        bitmap = !m.canvas;
-+        gl = (m.canvas || new OffscreenCanvas(1, 1)).getContext("webgl2", { antialias: false, alpha: !m.canvas, premultipliedAlpha: true, depth: false, stencil: false,
-+                                             powerPreference: "low-power" });
-+        if (!gl) { postMessage({ ok: false }); return; }
++      if (m.canvas || m.offscreen || m.go) {
++        if (!m.go) {
++          bitmap = !m.canvas;
++          gl = (m.canvas || new OffscreenCanvas(1, 1)).getContext("webgl2", { antialias: false, alpha: !m.canvas, premultipliedAlpha: true, depth: false, stencil: false,
++                                               powerPreference: "low-power" });
++          if (!gl) { postMessage({ ok: false }); return; }
++          kind = m.kind || "all";
++          group = m.group || 0;
++          if (m.wait) { postMessage({ up: true }); return; }
++        }
 +        // the nebula (costly, smooth) and the stars (sharp) are two programs; a
 +        // worker runs one of them (kind "neb" or "stars"), each for a canvas of its own
 +        const mk = (vsSrc, fsSrc, names) => {
@@ -19965,8 +21015,6 @@ index 0000000000..ac7f5a0962
 +        };
 +        gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
 +        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-+        kind = m.kind || "all";
-+        group = m.group || 0;
 +        neb = kind === "stars" ? null : mk(VS, FS, SKY_UNIFORMS);
 +        stars = kind === "neb" ? null : mk(STAR_VS, STAR_FS, STAR_UNIFORMS);
 +        const bad = (neb && neb.log) || (stars && stars.log);
@@ -20127,6 +21175,7 @@ index 0000000000..ac7f5a0962
 +    for (const w of starWorkers) w.terminate();
 +    starWorkers = [];
 +    ok = false;
++    held = false;
 +    return false;
 +  }
 +
@@ -20156,6 +21205,7 @@ index 0000000000..ac7f5a0962
 +    const url = workerURL || URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
 +    const split = splitMode = !customFS && !workerURL;
 +    const handler = (idx) => ({ data }) => {
++      if (data.up) { warmed?.(); worker.postMessage({ go: true }); return; }
 +      if (data.perf) { perfData = { ...data.perf, custom }; return; }
 +      if (data.snap) { snapped?.(data.snap); return; }
 +      if (data.bitmap) {
@@ -20179,10 +21229,7 @@ index 0000000000..ac7f5a0962
 +        return;
 +      }
 +      if (++ready < 1) return;
-+      ok = true;
-+      resize();
-+      for (const w of [worker, ...starWorkers]) w.postMessage({ nebula, stars });
-+      draw(last.t, last.pan, last.zoom);
++      if (!held) show();
 +    };
 +    ready = 0;
 +    try {
@@ -20211,8 +21258,31 @@ index 0000000000..ac7f5a0962
 +        prev = c;
 +      }
 +      bctxs = [canvas, ...starCanvases].map((c) => c.getContext("bitmaprenderer"));
-+      worker.postMessage({ offscreen: true, kind: "neb", profile });
++      worker.postMessage({ offscreen: true, kind: "neb", profile, wait: held });
 +    }
++    return true;
++  }
++
++  function show() {
++    ok = true;
++    resize();
++    for (const w of [worker, ...starWorkers]) w.postMessage({ nebula, stars });
++    draw(last.t, last.pan, last.zoom);
++  }
++
++  /* prewarm() builds the built-in sky's shaders while the page's other scripts
++     still load, and draws nothing until start(). The first WebGL context
++     blocks its thread for up to half a second while the GPU wakes, so the
++     worker makes it; then onUp may make the page's own, and only after that do
++     the sky's shaders build, or the page would wait for them. */
++  let held = false, warmed = null;
++  function prewarm(onUp) { held = true; warmed = onUp; if (!init()) held = false; }
++  function start(customFS) {
++    const warm = held;
++    held = false;
++    if (!warm) return init(null, null, customFS);
++    if (customFS) return restart(customFS);
++    if (ready) show();
 +    return true;
 +  }
 +
@@ -20403,7 +21473,7 @@ index 0000000000..ac7f5a0962
 +  let perfData = null;
 +  function perf() { const out = perfData; perfData = null; return out; }
 +
-+  return { init, restart, view, resize, draw, sample, setNebula, setStars, setStarRef, snapshot, perf, rendererMain, onceDrawn, setActive, skyState, STAR_VS, STAR_FS, STAR_UNIFORMS, STAR_LAYERS, STAR_ROT, get last() { return last; }, get ok() { return ok; } };
++  return { init, prewarm, start, restart, view, resize, draw, sample, setNebula, setStars, setStarRef, snapshot, perf, rendererMain, onceDrawn, setActive, skyState, STAR_VS, STAR_FS, STAR_UNIFORMS, STAR_LAYERS, STAR_ROT, get last() { return last; }, get ok() { return ok; } };
 +})();
 diff --git a/browser/content/celesta/style.css b/browser/content/celesta/style.css
 new file mode 100644
@@ -21113,10 +22183,41 @@ index 4962ed6d29..0c514964f7 100644
  
  ## Theme names shown in the Firefox Themes picker in about:addons and theme add-on card,
 diff --git a/browser/locales/en-US/browser/migrationWizard.ftl b/browser/locales/en-US/browser/migrationWizard.ftl
-index a248f3964f..726fb9a942 100644
+index a248f3964f..85e127fbf0 100644
 --- a/browser/locales/en-US/browser/migrationWizard.ftl
 +++ b/browser/locales/en-US/browser/migrationWizard.ftl
-@@ -198,6 +198,8 @@ migration-list-history-label = history
+@@ -39,6 +39,8 @@ migration-wizard-migrator-display-name-edge-legacy = Microsoft Edge Legacy
+ migration-wizard-migrator-display-name-self = { -brand-product-name }
+ migration-wizard-migrator-display-name-file-password-csv = Passwords from CSV file
+ migration-wizard-migrator-display-name-file-bookmarks = Bookmarks from HTML file
++migration-wizard-migrator-display-name-file-cookies = Cookies from file
++migration-wizard-migrator-display-name-firefox = Firefox
+ migration-wizard-migrator-display-name-ie = Microsoft Internet Explorer
+ migration-wizard-migrator-display-name-opera = Opera
+ migration-wizard-migrator-display-name-opera-gx = Opera GX
+@@ -172,6 +174,21 @@ migration-wizard-progress-success-new-bookmarks =
+        *[other] { $newEntries } bookmarks
+     }
+ 
++migration-cookies-from-file-picker-title = Import cookies file
++migration-cookies-from-file-filter-title = Cookies file (cookies.txt or JSON)
++migration-cookies-from-file-progress-header = Importing cookies
++migration-cookies-from-file = Cookies
++migration-cookies-from-file-success-header = Cookies imported successfully
++migration-cookies-from-file-no-valid-data = The file doesn’t include any cookies that can be imported. Pick another file.
++
++# Variables:
++#  $newEntries (Number): the number of imported cookies.
++migration-wizard-progress-success-new-cookies =
++    { $newEntries ->
++        [one] { $newEntries } cookie. Delete the file now: it can sign anyone in as you.
++       *[other] { $newEntries } cookies. Delete the file now: it can sign anyone in as you.
++    }
++
+ migration-import-button-label = Import
+ migration-choose-to-import-from-file-button-label = Import from file
+ migration-import-from-file-button-label = Select file
+@@ -198,6 +215,8 @@ migration-list-history-label = history
  migration-list-extensions-label = extensions
  migration-list-autofill-label = autofill data
  migration-list-payment-methods-label = payment methods
