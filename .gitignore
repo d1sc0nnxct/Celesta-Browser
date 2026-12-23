@@ -3,7 +3,9 @@ gecko/
 
 # Local toolchains / logs
 .tools/
-tools/
+tools/*
+!tools/smoke.py
+!tools/bench.py
 logs/
 artifacts/
 

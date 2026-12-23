@@ -1,115 +1,134 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net;
-using System.Text;
+using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
-// Celesta launcher: opens the built browser on the packaged start page.
-// The page is set as the homepage because Firefox will not accept a chrome://
-// URL as the startup argument (it opens about:blank and exits).
+// Celesta launcher: opens the browser on the user's profile, then looks for a
+// newer release, which the next start offers. Settings live in the browser's own
+// defaults (browser/branding/celesta/pref/firefox-branding.js).
 internal static class Program
 {
-    private const string StartPage = "about:newtab";
     private const string ReleasesLatestUrl = "https://api.github.com/repos/d1sc0nnxct/Celesta-Browser/releases/latest";
     private const string RegistryUninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\Celesta";
     // the version baked into installer\celesta.nsi; used when the registry has none (portable/dev run)
     private const string FallbackVersion = "0.2.4";
 
-    private static readonly string[] UserPrefs =
-    {
-        "user_pref(\"browser.startup.page\", 1);",
-        "user_pref(\"browser.startup.homepage\", \"" + StartPage + "\");",
-        "user_pref(\"browser.startup.homepage_override.mstone\", \"ignore\");",
-        "user_pref(\"browser.aboutwelcome.enabled\", false);",
-        "user_pref(\"browser.shell.checkDefaultBrowser\", false);",
-        "user_pref(\"browser.shell.didSkipDefaultBrowserCheckOnFirstRun\", true);",
-        "user_pref(\"datareporting.policy.dataSubmissionEnabled\", false);",
-        "user_pref(\"datareporting.healthreport.uploadEnabled\", false);",
-        "user_pref(\"toolkit.telemetry.enabled\", false);",
-        "user_pref(\"toolkit.telemetry.unified\", false);",
-        "user_pref(\"app.shield.optoutstudies.enabled\", false);",
-        "user_pref(\"browser.newtabpage.activity-stream.feeds.section.topstories\", false);",
-        "user_pref(\"browser.newtabpage.activity-stream.showSponsored\", false);",
-        "user_pref(\"extensions.pocket.enabled\", false);",
-        "user_pref(\"browser.tabs.inTitlebar\", 1);",
-    };
+    private static readonly string Data = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Celesta");
+    // the newest version seen on GitHub, offered on the next start
+    private static readonly string UpdateFile = Path.Combine(Data, "update.txt");
+    // holds "launcher" or "default": which profile this computer uses (OldProfile)
+    private static readonly string ProfileFile = Path.Combine(Data, "profile.txt");
 
     [STAThread]
     private static void Main(string[] args)
     {
-        if (CheckForUpdate()) return;   // installer launched; let it replace this install
+        // .NET Framework programs without a target version offer only TLS 1.0, which GitHub refuses
+        ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
 
         string root = AppDomain.CurrentDomain.BaseDirectory;
-        string firefox = FirstExisting(
-            Path.Combine(root, @"browser\firefox.exe"),
-            Path.Combine(root, @"gecko\obj-ff\dist\bin\firefox.exe"));
-        if (firefox == null)
+        string browser = FirstExisting(
+            Path.Combine(root, @"browser\celesta.exe"),
+            Path.Combine(root, @"gecko\obj-ff\dist\bin\celesta.exe"));
+        if (browser == null)
         {
-            Log("No browser found. Expected browser\\firefox.exe or gecko\\obj-ff\\dist\\bin\\firefox.exe under " + root);
+            Log("No browser found. Expected browser\\celesta.exe or gecko\\obj-ff\\dist\\bin\\celesta.exe under " + root);
             return;
         }
 
-        string profile = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Celesta", "profile");
-        Directory.CreateDirectory(profile);
+        Directory.CreateDirectory(Data);
+        // setup cannot replace the files of a running browser
+        if (!IsRunning(browser) && OfferUpdate()) return;
 
-        WriteUserJs(profile);
-        RemoveUserChrome(profile);
+        string arguments = string.Join(" ", args.Select(Quote));
+        string profile = OldProfile();
+        if (profile != null) arguments = "-profile " + Quote(profile) + " " + arguments;
 
-        var psi = new ProcessStartInfo(firefox)
+        var psi = new ProcessStartInfo(browser)
         {
             UseShellExecute = false,
-            WorkingDirectory = Path.GetDirectoryName(firefox),
-            Arguments = "-no-remote -profile \"" + profile + "\" --window-size=1280,860"
+            WorkingDirectory = Path.GetDirectoryName(browser),
+            Arguments = arguments
         };
 
         try { Process.Start(psi); }
-        catch (Exception ex) { Log("Could not start Celesta: " + ex.Message); }
-    }
+        catch (Exception ex) { Log("Could not start Celesta: " + ex.Message); return; }
 
-    private static void WriteUserJs(string profile)
-    {
         try
         {
-            File.WriteAllText(Path.Combine(profile, "user.js"),
-                "// Celesta defaults, rewritten on every launch.\n" +
-                string.Join("\n", UserPrefs) + "\n", new UTF8Encoding(false));
+            ReleaseInfo? latest = FetchLatestRelease();
+            if (latest != null) File.WriteAllText(UpdateFile, latest.Value.Version);
         }
-        catch (Exception ex) { Log("user.js: " + ex.Message); }
+        catch (Exception ex) { Log("update check: " + ex.Message); }
     }
 
-    // earlier builds hid the whole browser chrome here; make sure a profile
-    // created by one of those gets its toolbars back
-    private static void RemoveUserChrome(string profile)
+    // Launchers up to 0.2.4 kept a profile of their own. It stays in use on
+    // computers where it was used last; everywhere else the browser opens its
+    // default profile (null), as it does from a link or a taskbar pin. The first
+    // answer is kept, or opening a link in the other one would switch profiles.
+    private static string OldProfile()
     {
+        string old = Path.Combine(Data, "profile");
         try
         {
-            string css = Path.Combine(profile, "chrome", "userChrome.css");
-            if (File.Exists(css)) File.Delete(css);
+            if (!File.Exists(ProfileFile))
+            {
+                string profiles = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                                               @"Mozilla\Celesta\Profiles");
+                DateTime used = LastUsed(old);
+                bool newest = used != DateTime.MinValue &&
+                    (!Directory.Exists(profiles) || Directory.GetDirectories(profiles).All(p => LastUsed(p) < used));
+                File.WriteAllText(ProfileFile, newest ? "launcher" : "default");
+            }
+            if (File.ReadAllText(ProfileFile).Trim() != "launcher" || !Directory.Exists(old)) return null;
+            // those launchers also reset the user's settings on every start
+            string userJs = Path.Combine(old, "user.js");
+            if (File.Exists(userJs) && File.ReadAllText(userJs).StartsWith("// Celesta defaults, rewritten on every launch."))
+                File.Delete(userJs);
+            return old;
         }
-        catch (Exception ex) { Log("userChrome.css: " + ex.Message); }
+        catch (Exception ex) { Log("profile: " + ex.Message); return null; }
     }
 
-    // GitHub Releases is the update source: if a newer tag than the installed
-    // DisplayVersion has a .exe asset, offer to download and run it. Swallows
-    // every failure (no network, no registry key, bad response) and just lets
-    // the current build launch instead.
-    private static bool CheckForUpdate()
+    private static DateTime LastUsed(string profile)
+    {
+        string prefs = Path.Combine(profile, "prefs.js");
+        return File.Exists(prefs) ? File.GetLastWriteTimeUtc(prefs) : DateTime.MinValue;
+    }
+
+    private static bool IsRunning(string browser)
+    {
+        foreach (Process p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(browser)))
+        {
+            try { if (string.Equals(p.MainModule.FileName, browser, StringComparison.OrdinalIgnoreCase)) return true; }
+            catch { }   // another user's process, or it just ended
+        }
+        return false;
+    }
+
+    // GitHub Releases is the update source: offers the version the last start
+    // saw if it is newer than the installed one. True when setup was started.
+    private static bool OfferUpdate()
     {
         try
         {
             string installed = GetInstalledVersion();
+            if (!File.Exists(UpdateFile) ||
+                new Version(File.ReadAllText(UpdateFile).Trim()) <= new Version(installed)) return false;
+
             var task = Task.Run(() => FetchLatestRelease());
             if (!task.Wait(3000)) return false;   // offline or slow: never delay a normal launch
             ReleaseInfo? latest = task.Result;
             if (latest == null || new Version(latest.Value.Version) <= new Version(installed)) return false;
 
             var choice = MessageBox.Show(
-                "Celesta " + latest.Value.Version + " is available (you have " + installed + ").\nUpdate now?",
+                "Celesta " + latest.Value.Version + " is available (you have " + installed + ").\n" +
+                "Update now? The download runs in the background and takes a minute or two, then setup opens.",
                 "Celesta update", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
             if (choice != DialogResult.Yes) return false;
 
@@ -119,10 +138,28 @@ internal static class Program
                 wc.Headers.Add("User-Agent", "Celesta-updater");
                 wc.DownloadFile(latest.Value.DownloadUrl, setupPath);
             }
+            if (Sha256(setupPath) != latest.Value.Sha256)
+            {
+                File.Delete(setupPath);
+                throw new Exception("the downloaded setup does not match its checksum");
+            }
             Process.Start(setupPath);   // NSIS prompts for UAC and overwrites this install
             return true;
         }
-        catch (Exception ex) { Log("update check: " + ex.Message); return false; }
+        catch (Exception ex) { Log("update: " + ex.Message); return false; }
+    }
+
+    private static string Sha256(string path)
+    {
+        using (var sha = SHA256.Create())
+        using (var file = File.OpenRead(path))
+            return BitConverter.ToString(sha.ComputeHash(file)).Replace("-", "").ToLowerInvariant();
+    }
+
+    // Windows' own rules: backslashes count only before a quote
+    private static string Quote(string arg)
+    {
+        return "\"" + Regex.Replace(arg, @"(\\*)(""|$)", "$1$1$2").Replace("\"", "\\\"") + "\"";
     }
 
     private static string GetInstalledVersion()
@@ -139,7 +176,7 @@ internal static class Program
         return FallbackVersion;   // not installed via the NSIS installer (dev/portable run)
     }
 
-    private struct ReleaseInfo { public string Version; public string DownloadUrl; }
+    private struct ReleaseInfo { public string Version; public string DownloadUrl; public string Sha256; }
 
     private static ReleaseInfo? FetchLatestRelease()
     {
@@ -149,8 +186,9 @@ internal static class Program
             string json = wc.DownloadString(ReleasesLatestUrl);
             var tag = Regex.Match(json, "\"tag_name\"\\s*:\\s*\"v?([0-9.]+)\"");
             var url = Regex.Match(json, "\"browser_download_url\"\\s*:\\s*\"([^\"]+\\.exe)\"");
-            if (!tag.Success || !url.Success) return null;
-            return new ReleaseInfo { Version = tag.Groups[1].Value, DownloadUrl = url.Groups[1].Value };
+            var sha = Regex.Match(json, "\"digest\"\\s*:\\s*\"sha256:([0-9a-f]{64})\"");
+            if (!tag.Success || !url.Success || !sha.Success) return null;
+            return new ReleaseInfo { Version = tag.Groups[1].Value, DownloadUrl = url.Groups[1].Value, Sha256 = sha.Groups[1].Value };
         }
     }
 
@@ -164,7 +202,7 @@ internal static class Program
     {
         try
         {
-            File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "celesta-launch.log"),
+            File.AppendAllText(Path.Combine(Data, "celesta-launch.log"),
                                DateTime.Now + "  " + text + Environment.NewLine);
         }
         catch { }
