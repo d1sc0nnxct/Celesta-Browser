@@ -36,5 +36,20 @@ Get-ChildItem $appDir -Recurse -File -Include *.pdb,*.map,*.chk,*.log | Remove-I
 
 Copy-Item (Join-Path $root 'Celesta.exe') $stage -Force
 
+# A new build ID for every package. Profiles keep compiled copies of the browser's
+# scripts until the ID changes, and a rebuild of scripts alone does not change it:
+# old copies would run against the new files. The same length, so patched in place.
+$latin1 = [Text.Encoding]::GetEncoding(28591)
+$ini = Join-Path $appDir 'application.ini'
+$oldId = [regex]::Match([IO.File]::ReadAllText($ini), 'BuildID=(\d{14})').Groups[1].Value
+$newId = Get-Date -Format 'yyyyMMddHHmmss'
+foreach ($f in 'celesta.exe', 'xul.dll', 'application.ini', 'platform.ini') {
+  $p = Join-Path $appDir $f
+  $text = $latin1.GetString([IO.File]::ReadAllBytes($p))
+  if (-not $oldId -or -not $text.Contains($oldId)) { throw "no build ID in $f" }
+  [IO.File]::WriteAllBytes($p, $latin1.GetBytes($text.Replace($oldId, $newId)))
+}
+Write-Host "build ID $oldId -> $newId"
+
 $size = (Get-ChildItem $stage -Recurse -File | Measure-Object Length -Sum)
 Write-Host ("staged {0:N0} files, {1:N0} MB -> {2}" -f $size.Count, ($size.Sum / 1MB), $stage)
