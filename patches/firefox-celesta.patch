@@ -269,10 +269,10 @@ index 61a4c0694b..1d17f32c50 100644
             mode="icons"
             class="browser-toolbar"
 diff --git a/browser/base/jar.mn b/browser/base/jar.mn
-index 769a943bea..cef080a3e5 100644
+index 769a943bea..2be254200e 100644
 --- a/browser/base/jar.mn
 +++ b/browser/base/jar.mn
-@@ -4,6 +4,46 @@
+@@ -4,6 +4,47 @@
  browser.jar:
  %  content browser %content/browser/ contentaccessible=yes
  
@@ -283,6 +283,7 @@ index 769a943bea..cef080a3e5 100644
 +        content/celesta/style.css                       (../content/celesta/style.css)
 +        content/celesta/space.js                        (../content/celesta/space.js)
 +        content/celesta/bubbles.js                      (../content/celesta/bubbles.js)
++        content/celesta/icons.js                        (../content/celesta/icons.js)
 +        content/celesta/graph.js                        (../content/celesta/graph.js)
 +        content/celesta/sites-radar.js                  (../content/celesta/sites-radar.js)
 +        content/celesta/urlbar-sites.js                (../content/celesta/urlbar-sites.js)
@@ -93529,10 +93530,10 @@ HcmV?d00001
 
 diff --git a/browser/branding/celesta/pref/firefox-branding.js b/browser/branding/celesta/pref/firefox-branding.js
 new file mode 100644
-index 0000000000..001b05ddcb
+index 0000000000..b69e7189d5
 --- /dev/null
 +++ b/browser/branding/celesta/pref/firefox-branding.js
-@@ -0,0 +1,277 @@
+@@ -0,0 +1,276 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -93619,7 +93620,6 @@ index 0000000000..001b05ddcb
 +pref("Celesta.home.stars", true);
 +pref("Celesta.home.showUncategorized", true);
 +pref("Celesta.home.showLinks", true);
-+pref("Celesta.home.logos", "hover");
 +// one live start page per window, shown over its tabs on the start page (chrome.js setUpSharedStart)
 +pref("Celesta.home.shared", true);
 +pref("Celesta.home.warnFlagged", true);
@@ -99947,8 +99947,20 @@ index 33ebe5111a..9f37fbd806 100644
      }
  
      let resultChannel = Services.io.newChannelFromURIWithLoadInfo(
+diff --git a/browser/components/preferences/DefaultBrowserHelper.mjs b/browser/components/preferences/DefaultBrowserHelper.mjs
+index cd71f299b0..5d267ee778 100644
+--- a/browser/components/preferences/DefaultBrowserHelper.mjs
++++ b/browser/components/preferences/DefaultBrowserHelper.mjs
+@@ -98,6 +98,7 @@ export const DefaultBrowserHelper = {
+         if (
+           (location.hash == "" ||
+             location.hash == "#general" ||
++            location.hash == "#home" ||
+             location.hash == "#sync" ||
+             location.hash == "#browserIcon" ||
+             location.hash == "#privacy") &&
 diff --git a/browser/components/preferences/config/appearance.mjs b/browser/components/preferences/config/appearance.mjs
-index 7675fab225..1cb4ff7843 100644
+index 7675fab225..be8e0d7593 100644
 --- a/browser/components/preferences/config/appearance.mjs
 +++ b/browser/components/preferences/config/appearance.mjs
 @@ -371,7 +371,7 @@ SettingGroupManager.registerGroups({
@@ -99960,7 +99972,7 @@ index 7675fab225..1cb4ff7843 100644
      headingLevel: 2,
      controlAttrs: { badge: "new" },
      items: [
-@@ -431,3 +431,455 @@ SettingGroupManager.registerGroups({
+@@ -431,3 +431,444 @@ SettingGroupManager.registerGroups({
      ],
    },
  });
@@ -100301,7 +100313,6 @@ index 7675fab225..1cb4ff7843 100644
 +  { id: "Celesta.home.stars", type: "bool" },
 +  { id: "Celesta.home.showUncategorized", type: "bool" },
 +  { id: "Celesta.home.showLinks", type: "bool" },
-+  { id: "Celesta.home.logos", type: "string" },
 +]);
 +Preferences.addAll([
 +  { id: "Celesta.home.background", type: "string" },
@@ -100365,7 +100376,6 @@ index 7675fab225..1cb4ff7843 100644
 +Preferences.addSetting({ id: "CelestaBackgroundStars", pref: "Celesta.home.stars" });
 +Preferences.addSetting({ id: "CelestaShowUncategorized", pref: "Celesta.home.showUncategorized" });
 +Preferences.addSetting({ id: "CelestaShowLinks", pref: "Celesta.home.showLinks" });
-+Preferences.addSetting({ id: "CelestaLogos", pref: "Celesta.home.logos" });
 +
 +SettingGroupManager.registerGroups({
 +  CelestaBackdrop: {
@@ -100404,23 +100414,31 @@ index 7675fab225..1cb4ff7843 100644
 +      { id: "CelestaBackgroundStars", l10nId: "Celesta-home-background-stars" },
 +      { id: "CelestaShowUncategorized", l10nId: "Celesta-home-show-uncategorized" },
 +      { id: "CelestaShowLinks", l10nId: "Celesta-home-show-links" },
-+      {
-+        id: "CelestaLogos",
-+        control: "moz-radio-group",
-+        l10nId: "Celesta-home-logos",
-+        options: [
-+          { id: "CelestaLogosHover", value: "hover", l10nId: "Celesta-home-logos-hover" },
-+          { id: "CelestaLogosAlways", value: "always", l10nId: "Celesta-home-logos-always" },
-+        ],
-+      },
 +    ],
 +  },
 +});
 diff --git a/browser/components/preferences/config/default-browser.mjs b/browser/components/preferences/config/default-browser.mjs
-index 0f540fc2d2..c2cddaa895 100644
+index 0f540fc2d2..eacb6211f2 100644
 --- a/browser/components/preferences/config/default-browser.mjs
 +++ b/browser/components/preferences/config/default-browser.mjs
-@@ -78,10 +78,7 @@ export function createDefaultBrowserConfig({
+@@ -49,7 +49,7 @@ Preferences.addSetting({
+     !DefaultBrowserHelper.isBrowserDefault &&
+     Services.policies.isAllowed("setDefaultBrowser") &&
+     !Services.prefs.prefIsLocked("pref.general.disable_button.default_browser"),
+-  onUserClick: (e, { alwaysCheckDefault }) => {
++  onUserClick: e => {
+     if (!DefaultBrowserHelper.canCheck) {
+       return;
+     }
+@@ -63,7 +63,6 @@ Preferences.addSetting({
+     }
+ 
+     setDefaultButton.disabled = true;
+-    alwaysCheckDefault.value = true;
+     DefaultBrowserHelper.setDefaultBrowser().finally(() => {
+       setDefaultButton.disabled = false;
+     });
+@@ -78,10 +77,7 @@ export function createDefaultBrowserConfig({
      id: "isDefaultPane",
      l10nId: "is-default-browser-2",
      control: "moz-promo",
@@ -100432,7 +100450,7 @@ index 0f540fc2d2..c2cddaa895 100644
    };
  
    const isNotDefaultPane = {
-@@ -100,10 +97,7 @@ export function createDefaultBrowserConfig({
+@@ -100,10 +96,7 @@ export function createDefaultBrowserConfig({
          },
        },
      ],
@@ -100657,7 +100675,7 @@ index 06ca30f807..076c97f07f 100644
    },
    firefoxSuggest: {
 diff --git a/browser/components/preferences/preferences.js b/browser/components/preferences/preferences.js
-index 3d1fb3e7de..2e187711aa 100644
+index 3d1fb3e7de..4811bf2da4 100644
 --- a/browser/components/preferences/preferences.js
 +++ b/browser/components/preferences/preferences.js
 @@ -250,8 +250,8 @@ var gCurrentHistoryEntryId = null;
@@ -100690,7 +100708,7 @@ index 3d1fb3e7de..2e187711aa 100644
      iconSrc: "chrome://browser/skin/home.svg",
 -    groupIds: ["defaultBrowserHome", "startupHome", "homepage", "home"],
 +    // Celesta: its start page settings replace homepage and Firefox Home content
-+    groupIds: ["startupHome", "CelestaStartPage", "CelestaBars", "CelestaMemory", "CelestaDiscord"],
++    groupIds: ["defaultBrowserHome", "startupHome", "CelestaStartPage", "CelestaBars", "CelestaMemory", "CelestaDiscord"],
      module: "chrome://browser/content/preferences/config/home-startup.mjs",
    },
    languages: {
@@ -100766,6 +100784,63 @@ index 981ba10757..e3160ebac6 100644
        <html:moz-page-nav-button id="category-experimental"
          hidden="true"
          view="paneExperimental"
+diff --git a/browser/components/shell/ShellService.sys.mjs b/browser/components/shell/ShellService.sys.mjs
+index dfd18678e9..7fa38fa138 100644
+--- a/browser/components/shell/ShellService.sys.mjs
++++ b/browser/components/shell/ShellService.sys.mjs
+@@ -189,6 +189,9 @@ let ShellServiceInternal = {
+     if (startupCheck) {
+       this._checkedThisSession = true;
+     }
++    if (AppConstants.platform == "win") {
++      return this._isCelestaDefault();
++    }
+     if (this.shellService) {
+       return this.shellService.isDefaultBrowser(forAllTypes);
+     }
+@@ -210,6 +213,9 @@ let ShellServiceInternal = {
+     if (startupCheck) {
+       this._checkedThisSession = true;
+     }
++    if (AppConstants.platform == "win") {
++      return Promise.resolve(this._isCelestaDefault());
++    }
+     if (this.shellService) {
+       return this.shellService.isDefaultBrowserAsync(forAllTypes);
+     }
+@@ -487,6 +493,15 @@ let ShellServiceInternal = {
+ 
+     this._attemptedSetDefaultThisSession = true;
+ 
++    // Celesta: only the user can change it, on Celesta's own page in Windows Settings
++    if (AppConstants.platform == "win") {
++      Cc["@mozilla.org/uriloader/external-protocol-service;1"]
++        .getService(Ci.nsIExternalProtocolService)
++        .getProtocolHandlerInfo("ms-settings")
++        .launchWithURI(Services.io.newURI("ms-settings:defaultapps?registeredAppMachine=Celesta"));
++      return;
++    }
++
+     // On Windows, our best chance is to set UserChoice, so try that first.
+     if (
+       AppConstants.platform == "win" &&
+@@ -534,6 +549,16 @@ let ShellServiceInternal = {
+     return Services.sysinfo.isWindows10BuildOrLater(22000);
+   },
+ 
++  // Celesta: links open its launcher, not this executable, so Firefox's own check
++  // never matches. installer/celesta.nsi registers this ID.
++  _isCelestaDefault() {
++    try {
++      return this.shellService.queryCurrentDefaultHandlerFor("http") == "CelestaURL";
++    } catch (e) {
++      return false;
++    }
++  },
++
+   /**
+    * Returns the on-disk nsIFile for a PDF bundled under the browser directory
+    * in NS_GRE_DIR.
 diff --git a/browser/components/sidebar/browser-sidebar.js b/browser/components/sidebar/browser-sidebar.js
 index 6d99d79852..0907cc8993 100644
 --- a/browser/components/sidebar/browser-sidebar.js
@@ -100878,7 +100953,7 @@ index 82852e1a20..87f4ed8d25 100644
      }
 diff --git a/browser/content/celesta/boot.js b/browser/content/celesta/boot.js
 new file mode 100644
-index 0000000000..d8973d5c2a
+index 0000000000..06bd7d6a12
 --- /dev/null
 +++ b/browser/content/celesta/boot.js
 @@ -0,0 +1,133 @@
@@ -100921,7 +100996,7 @@ index 0000000000..d8973d5c2a
 +  };
 +  CelestaProgress(0.03);
 +  diag("boot src");
-+  const FIRST = ["shadertoy.js", "space.js", "bubbles.js"];
++  const FIRST = ["shadertoy.js", "space.js", "icons.js", "bubbles.js"];
 +  const REST = ["sites.js", "sites-layout.js", "graph.js"];
 +  // a tab's stand-in under the window's shared start page stays empty (CelestaHomeChild pageMode)
 +  const standin = () => document.documentElement.dataset.CelestaMode === "standin";
@@ -101017,10 +101092,10 @@ index 0000000000..d8973d5c2a
 +})();
 diff --git a/browser/content/celesta/bubbles.js b/browser/content/celesta/bubbles.js
 new file mode 100644
-index 0000000000..96cc54389b
+index 0000000000..ce908ae7ec
 --- /dev/null
 +++ b/browser/content/celesta/bubbles.js
-@@ -0,0 +1,914 @@
+@@ -0,0 +1,1044 @@
 +/* ============================================================
 +   Every site as a GPU circle (outline, faint fill, soft glow): one
 +   instanced draw call, redrawn when the camera moves and a few times a
@@ -101167,6 +101242,32 @@ index 0000000000..96cc54389b
 +void main() { o = texture(uTex, vUV) * vA; }`;
 +  const LABEL_STRIDE = 11;   // floats per name: aLabel, aRect, aBorn, aPlace
 +
++  /* The sites' logos: a square each, from the textures icons.js fills */
++  const ICON_VS = LABEL_VS.slice(0, LABEL_VS.indexOf("out vec2 vUV;")) + `out vec2 vUV;
++flat out vec4 vBox;
++out float vA;
++void main() {
++  float hot = aLabel.z == uLocked ? 1.35 : aLabel.z == uHover ? 1.14 : 1.0;   // grows with its bubble
++  vec2 size = vec2(aPlace.y * 2.0 * uZoom * hot);
++  vec2 top = uPan + spin(aLabel.xy + off(aLabel.z), aPlace.x) * uZoom - size * 0.5;
++  if (uSnap > 0.5) { top = floor(top * uDpr + 0.5) / uDpr; size = floor(size * uDpr + 0.5) / uDpr; }
++  vec2 p = top + aCorner * size;
++  gl_Position = vec4(p.x / uRes.x * 2.0 - 1.0, 1.0 - p.y / uRes.y * 2.0, 0.0, 1.0);
++  vUV = (aRect.xy + aCorner * aRect.zw) / uAtlas;
++  // never the neighbour's pixels: half a pixel in, of the smallest mip level it is read from
++  float edge = 0.5 * exp2(clamp(ceil(log2(aRect.z / (size.x * uDpr)) - 0.5), 0.0, 2.0));
++  vBox = vec4(aRect.xy + edge, aRect.xy + aRect.zw - edge) / uAtlas.xyxy;
++  vA = clamp((uTime - aBorn) / 220.0, 0.0, 1.0) * (aLabel.w > 0.5 ? 0.12 : uWarp > 0.5 && aLabel.z != uLocked ? 0.22 : 1.0);
++}`;
++  const ICON_FS = `#version 300 es
++precision highp float;
++uniform sampler2D uTex;
++in vec2 vUV;
++flat in vec4 vBox;
++in float vA;
++out vec4 o;
++void main() { o = texture(uTex, clamp(vUV, vBox.xy, vBox.zw), -0.5) * vA; }`;
++
 +  /* Links between sites: one 1 px line quad each. Lines touching the hovered
 +     or locked site are lit. */
 +  const EDGE_VS = `#version 300 es
@@ -101244,6 +101345,7 @@ index 0000000000..96cc54389b
 +    let gl = null, U = {}, count = 0, inst = null, prog = null, vao = null;
 +    let sprog = null, sfail = false, devScale = 1;   // the stars drawn under the bubbles
 +    let lprog = null, lvao = null, lbuf = null, ltex = null, L = {}, lcount = 0, mipsDirty = false, atlasFilter = 0;
++    let iprog = null, I = {}, iconSets = [];   // the logos: per size { tex, vao, buf, count }
 +    let eprog = null, evao = null, ebuf = null, E = {}, ecount = 0;
 +    let otex = null, optex = null, orows = 0;
 +    /* The stars: instanced quads, one per grid cell that holds a star, drawn first so
@@ -101391,7 +101493,7 @@ index 0000000000..96cc54389b
 +        gl.linkProgram(p);
 +        return p;
 +      };
-+      built = { bubbles: program(VS, FS), names: program(LABEL_VS, LABEL_FS), links: program(EDGE_VS, EDGE_FS), layer: program(LAYER_VS, LAYER_FS),
++      built = { bubbles: program(VS, FS), names: program(LABEL_VS, LABEL_FS), icons: program(ICON_VS, ICON_FS), links: program(EDGE_VS, EDGE_FS), layer: program(LAYER_VS, LAYER_FS),
 +                stars: typeof Space === "undefined" ? null : program(Space.STAR_VS, Space.STAR_FS) };
 +      gl.flush();
 +    }
@@ -101463,6 +101565,37 @@ index 0000000000..96cc54389b
 +          gl.uniform1f(L.uLocked, -1);
 +          gl.uniform1i(L.uTex, 0);
 +        }
++        iprog = built.icons;
++        if (!gl.getProgramParameter(iprog, gl.LINK_STATUS)) {
++          console.error("site logos shader:", gl.getProgramInfoLog(iprog));
++          iprog = null;
++        } else {
++          gl.useProgram(iprog);
++          const corners = gl.createBuffer();
++          gl.bindBuffer(gl.ARRAY_BUFFER, corners);
++          gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
++          iconSets = Icons.SIZES.map(() => {
++            const vao = gl.createVertexArray(), buf = gl.createBuffer(), tex = gl.createTexture();
++            gl.bindVertexArray(vao);
++            for (const [name, size, offset] of [["aCorner", 2, -1], ["aLabel", 4, 0], ["aRect", 4, 16], ["aBorn", 1, 32], ["aPlace", 2, 36]]) {
++              const loc = gl.getAttribLocation(iprog, name);
++              gl.bindBuffer(gl.ARRAY_BUFFER, offset < 0 ? corners : buf);
++              gl.enableVertexAttribArray(loc);
++              gl.vertexAttribPointer(loc, size, gl.FLOAT, false, offset < 0 ? 0 : LABEL_STRIDE * 4, Math.max(0, offset));
++              gl.vertexAttribDivisor(loc, offset < 0 ? 0 : 1);
++            }
++            gl.bindTexture(gl.TEXTURE_2D, tex);
++            gl.texStorage2D(gl.TEXTURE_2D, Icons.LEVELS, gl.RGBA8, Icons.TEX, Icons.TEX);
++            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
++            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
++            return { tex, vao, buf, count: 0 };
++          });
++          ["uRes", "uPan", "uZoom", "uDpr", "uAtlas", "uHover", "uLocked", "uWarp", "uTex", "uTime", "uSpin", "uOffT", "uSnap"].forEach((n) => { I[n] = gl.getUniformLocation(iprog, n); });
++          gl.uniform2f(I.uAtlas, Icons.TEX, Icons.TEX);
++          gl.uniform1f(I.uHover, -1);
++          gl.uniform1f(I.uLocked, -1);
++          gl.uniform1i(I.uTex, 0);
++        }
 +        waited = performance.now();
 +        eprog = built.links;
 +        if (!gl.getProgramParameter(eprog, gl.LINK_STATUS)) {
@@ -101500,7 +101633,7 @@ index 0000000000..96cc54389b
 +          return tex;
 +        });
 +        gl.activeTexture(gl.TEXTURE0);
-+        for (const p of [prog, lprog, eprog]) {
++        for (const p of [prog, lprog, iprog, eprog]) {
 +          if (p) { gl.useProgram(p); gl.uniform1i(gl.getUniformLocation(p, "uOff"), 1); gl.uniform1i(gl.getUniformLocation(p, "uOffPrev"), 2); gl.uniform1f(gl.getUniformLocation(p, "uOffT"), 1); }
 +        }
 +        gl.useProgram(prog);
@@ -101510,12 +101643,11 @@ index 0000000000..96cc54389b
 +        return;
 +      }
 +      if (m.glyphs) {
-+        // one name's pixels (premultiplied) at its place in the atlas
++        // a row of names at its place in the atlas
 +        if (!ltex) return;
 +        gl.bindTexture(gl.TEXTURE_2D, ltex);
 +        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-+        gl.texSubImage2D(gl.TEXTURE_2D, 0, m.glyphs.x, m.glyphs.y, gl.RGBA, gl.UNSIGNED_BYTE, m.glyphs.image);
-+        m.glyphs.image.close?.();
++        gl.texSubImage2D(gl.TEXTURE_2D, 0, m.glyphs.x, m.glyphs.y, m.glyphs.w, m.glyphs.h, gl.RGBA, gl.UNSIGNED_BYTE, m.glyphs.pixels);
 +        mipsDirty = true;
 +        return;
 +      }
@@ -101525,6 +101657,25 @@ index 0000000000..96cc54389b
 +        gl.bufferData(gl.ARRAY_BUFFER, m.labels, gl.DYNAMIC_DRAW);
 +        gl.bindBuffer(gl.ARRAY_BUFFER, inst);
 +        lcount = m.labels.length / LABEL_STRIDE;
++        return;
++      }
++      if (m.icons) {
++        if (!iprog) return;
++        m.icons.forEach((data, k) => {
++          gl.bindBuffer(gl.ARRAY_BUFFER, iconSets[k].buf);
++          gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
++          iconSets[k].count = data.length / LABEL_STRIDE;
++        });
++        gl.bindBuffer(gl.ARRAY_BUFFER, inst);
++        return;
++      }
++      if (m.iconPixels) {
++        if (!iprog) return;
++        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
++        for (const { tier, x, y, levels } of m.iconPixels) {
++          gl.bindTexture(gl.TEXTURE_2D, iconSets[tier].tex);
++          levels.forEach((pixels, l) => gl.texSubImage2D(gl.TEXTURE_2D, l, x >> l, y >> l, Icons.SIZES[tier] >> l, Icons.SIZES[tier] >> l, gl.RGBA, gl.UNSIGNED_BYTE, pixels));
++        }
 +        return;
 +      }
 +      if (m.edges) {
@@ -101537,7 +101688,7 @@ index 0000000000..96cc54389b
 +      }
 +      if (m.labelState) {
 +        layerTurn = null;
-+        for (const [p, u] of [[lprog, L], [eprog, E], [prog, U]]) {
++        for (const [p, u] of [[lprog, L], [iprog, I], [eprog, E], [prog, U]]) {
 +          if (!p) continue;
 +          gl.useProgram(p);
 +          gl.uniform1f(u.uHover, m.labelState[0]);
@@ -101558,6 +101709,12 @@ index 0000000000..96cc54389b
 +        if (eprog) {
 +          gl.useProgram(eprog);
 +          gl.uniform2f(E.uRes, m.css[0], m.css[1]);
++          gl.useProgram(prog);
++        }
++        if (iprog) {
++          gl.useProgram(iprog);
++          gl.uniform2f(I.uRes, m.css[0], m.css[1]);
++          gl.uniform1f(I.uDpr, m.size[0] / m.css[0]);
 +          gl.useProgram(prog);
 +        }
 +        if (lprog) {
@@ -101603,10 +101760,10 @@ index 0000000000..96cc54389b
 +        return;
 +      }
 +      if (m.spin) {
-+        for (const [p, u] of [[eprog, E], [lprog, L], [prog, U]]) {
++        for (const [p, u] of [[eprog, E], [lprog, L], [iprog, I], [prog, U]]) {
 +          if (p) { gl.useProgram(p); gl.uniform4fv(u.uSpin, m.spin); gl.uniform1f(u.uOffT, m.offT); }
 +        }
-+        if (lprog) { gl.useProgram(lprog); gl.uniform1f(L.uSnap, m.snap ? 1 : 0); }
++        for (const [p, u] of [[lprog, L], [iprog, I]]) if (p) { gl.useProgram(p); gl.uniform1f(u.uSnap, m.snap ? 1 : 0); }
 +        gl.useProgram(prog);
 +      }
 +      gl.uniform2f(U.uPan, m.pan[0], m.pan[1]);
@@ -101623,6 +101780,20 @@ index 0000000000..96cc54389b
 +        gl.bindVertexArray(vao);
 +      }
 +      if (count) drawSites(m);
++      if (iconSets.some((s) => s.count)) {
++        gl.useProgram(iprog);
++        gl.uniform2f(I.uPan, m.pan[0], m.pan[1]);
++        gl.uniform1f(I.uZoom, m.zoom);
++        gl.uniform1f(I.uTime, m.t);
++        for (const s of iconSets) {
++          if (!s.count) continue;
++          gl.bindVertexArray(s.vao);
++          gl.bindTexture(gl.TEXTURE_2D, s.tex);
++          gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, s.count);
++        }
++        gl.useProgram(prog);
++        gl.bindVertexArray(vao);
++      }
 +      if (lcount) {
 +        gl.useProgram(lprog);
 +        gl.bindVertexArray(lvao);
@@ -101686,50 +101857,68 @@ index 0000000000..96cc54389b
 +     layout and rasterizing never touch the page thread) and uploaded here ---- */
 +  const FONT_PX = 11.5, LINE_PX = 15;
 +  const textMain = () => {
-+    const meas = new OffscreenCanvas(1, 1).getContext("2d"), scratch = new OffscreenCanvas(1, 1);
-+    let slots = new Map(), shelfX = 0, shelfY = 0, shelfH = 0;
++    // drawn on the CPU: a GPU canvas per name held up the map's own frames
++    const sheet = new OffscreenCanvas(ATLAS, 1), ctx = sheet.getContext("2d", { willReadFrequently: true });
++    let slots = new Set(), shelves = [], shelf = null;   // a shelf: { y, h, x: where it is free, keys }
 +    onmessage = ({ data: m }) => {
 +      const big = `500 ${FONT_PX * m.raster}px ${m.family}`, small = `500 ${FONT_PX * 0.82 * m.raster}px ${m.family}`;
 +      if (m.warm) {
-+        for (const t of m.warm) { meas.font = big; meas.measureText(t); meas.fillText(t, 0, FONT_PX); }
-+        postMessage({ warmed: true });
++        for (const t of m.warm) { ctx.font = big; ctx.measureText(t); ctx.fillText(t, 0, FONT_PX); }
 +        return;
 +      }
-+      if (m.reset) { slots = new Map(); shelfX = shelfY = shelfH = 0; }
-+      const raster = m.raster, pad = Math.ceil(2 * raster), rects = [], bitmaps = [];
-+      let full = false;
-+      meas.letterSpacing = (0.02 * FONT_PX * raster).toFixed(2) + "px";
-+      for (const [text, en] of m.items) {
++      if (m.reset) { slots = new Set(); shelves = []; shelf = null; }
++      const raster = m.raster, pad = Math.ceil(2 * raster), spacing = (0.02 * FONT_PX * raster).toFixed(2) + "px";
++      let row = [], evicted = [];
++      // the names added to the shelf, as one picture
++      const flush = () => {
++        if (!row.length) return;
++        const x = row[0].x, w = shelf.x - x, { y, h } = shelf;
++        sheet.width = w; sheet.height = h;
++        ctx.letterSpacing = spacing;
++        ctx.textAlign = "center"; ctx.textBaseline = "top";
++        for (const d of row) {
++          const line = (str, font, ty, alpha) => {
++            ctx.font = font;
++            ctx.fillStyle = `rgba(0,0,0,${0.95 * alpha})`;
++            ctx.fillText(str, d.x - x + d.w / 2, ty + raster);
++            ctx.fillStyle = `rgba(255,255,255,${alpha})`;
++            ctx.fillText(str, d.x - x + d.w / 2, ty);
++          };
++          line(d.text, big, pad, 1);
++          if (d.en) line(d.en, small, pad + LINE_PX * raster, 0.62);
++        }
++        const pixels = new Uint8Array(ctx.getImageData(0, 0, w, h).data.buffer);
++        postMessage({ gen: m.gen, evicted, rects: row.map((d) => [d.key, d.x, y, d.w, h]), pixels, x, y, w, h }, [pixels.buffer]);
++        row = []; evicted = [];
++      };
++      // names of one height together: a shelf holds only those
++      for (const [text, en] of m.items.sort((a, b) => !a[1] - !b[1])) {
 +        const key = text + "\n" + (en || "");
 +        if (slots.has(key)) continue;
-+        meas.font = big;
-+        let w = meas.measureText(text).width;
-+        if (en) { meas.font = small; w = Math.max(w, meas.measureText(en).width); }
-+        w = Math.ceil(w) + 2 * pad;
++        ctx.letterSpacing = spacing;
++        ctx.font = big;
++        let w = ctx.measureText(text).width;
++        if (en) { ctx.font = small; w = Math.max(w, ctx.measureText(en).width); }
++        w = Math.min(ATLAS, Math.ceil(w) + 2 * pad);
 +        const h = Math.ceil(LINE_PX * raster * (en ? 1.85 : 1)) + 2 * pad;
-+        if (w > ATLAS) { slots.set(key, [0, 0, 0, 0]); rects.push([key, 0, 0, 0, 0]); bitmaps.push(null); continue; }
-+        if (shelfX + w > ATLAS) { shelfX = 0; shelfY += shelfH; shelfH = 0; }
-+        if (shelfY + h > ATLAS) { full = true; break; }
-+        const rect = [shelfX, shelfY, w, h];
-+        shelfX += w + 1; shelfH = Math.max(shelfH, h + 1);
-+        slots.set(key, rect);
-+        scratch.width = w; scratch.height = h;
-+        const ctx = scratch.getContext("2d");
-+        ctx.letterSpacing = meas.letterSpacing;
-+        ctx.textAlign = "center"; ctx.textBaseline = "top";
-+        const line = (str, font, ty, alpha) => {
-+          ctx.font = font;
-+          ctx.fillStyle = `rgba(0,0,0,${0.95 * alpha})`;
-+          ctx.fillText(str, w / 2, ty + raster);
-+          ctx.fillStyle = `rgba(255,255,255,${alpha})`;
-+          ctx.fillText(str, w / 2, ty);
-+        };
-+        line(text, big, pad, 1);
-+        if (en) line(en, small, pad + LINE_PX * raster, 0.62);
-+        bitmaps.push(scratch.transferToImageBitmap());
-+        rects.push([key, ...rect]);
++        if (!shelf || shelf.h !== h || shelf.x + w > ATLAS) {
++          flush();
++          // the atlas is a ring: a new shelf takes the place of the oldest ones
++          const at = shelf ? shelf.y + shelf.h : 0, y = at + h > ATLAS ? 0 : at;
++          shelves = shelves.filter((o) => {
++            if (o.y >= y + h || o.y + o.h <= y) return true;
++            for (const k of o.keys) { slots.delete(k); evicted.push(k); }
++            return false;
++          });
++          shelf = { y, h, x: 0, keys: [] };
++          shelves.push(shelf);
++        }
++        slots.add(key); shelf.keys.push(key);
++        row.push({ key, text, en, x: shelf.x, w });
++        shelf.x += w;
 +      }
-+      postMessage({ gen: m.gen, rects, bitmaps, full }, bitmaps.filter(Boolean));
++      flush();
++      postMessage({ gen: m.gen, done: true });
 +    };
 +  };
 +  let raster = 1, slots = new Map(), family = "", textWorker = null, textBusy = false, gen = 0, pendingReset = true;
@@ -101742,14 +101931,11 @@ index 0000000000..96cc54389b
 +    const src = `"use strict"; const ATLAS = ${ATLAS}, FONT_PX = ${FONT_PX}, LINE_PX = ${LINE_PX}; (${textMain})();`;
 +    textWorker = new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" })));
 +    textWorker.onmessage = ({ data }) => {
-+      if (data.warmed) return;
-+      textBusy = false;
-+      if (data.gen === gen) {
-+        data.rects.forEach(([key, x, y, w, h], k) => {
-+          slots.set(key, [x, y, w, h]);
-+          if (ok && data.bitmaps[k]) send({ glyphs: { x, y, image: data.bitmaps[k] } });
-+        });
-+        if (data.full) resetAtlas();
++      if (data.done) textBusy = false;
++      else if (data.gen === gen) {
++        for (const key of data.evicted) slots.delete(key);
++        for (const [key, ...rect] of data.rects) slots.set(key, rect);
++        if (ok) send({ glyphs: data });
 +      }
 +      setLabels(labels);
 +    };
@@ -101805,9 +101991,25 @@ index 0000000000..96cc54389b
 +    if (last && redraw) draw(last.pan, last.zoom);
 +  }
 +
-+  /* true while names are still being drawn or fading in: the page keeps drawing frames */
++  /* the logos of the sites on screen (icons.js), for the names' list with each
++     logo's domain and half its size (world px); new is uploaded with draw() */
++  let iconList = [], iconFade = 0;
++  function setIcons(list = iconList) {
++    iconList = list;
++    if (!ok) return;
++    const sets = Icons.SIZES.map(() => []);
++    for (const l of list) {
++      const t = Icons.tileOf(l.domain);
++      if (!t) continue;
++      iconFade = Math.max(iconFade, t.born + FADE_MS);
++      sets[t.tier].push(l.x, l.y, l.i, l.dim ? 1 : 0, t.x, t.y, Icons.SIZES[t.tier], Icons.SIZES[t.tier], t.born, l.cat, l.half);
++    }
++    send({ icons: sets.map((s) => new Float32Array(s)) });
++  }
++
++  /* true while names or logos are still coming or fading in: the page keeps drawing frames */
 +  function animating(now) {
-+    if (rasterPending) return true;
++    if (rasterPending || Icons.pending() || now < iconFade) return true;
 +    for (const t of born.values()) if (now < t + FADE_MS) return true;
 +    return false;
 +  }
@@ -101847,6 +102049,7 @@ index 0000000000..96cc54389b
 +    if (edges) send({ edges });
 +    send({ labelState });
 +    if (labels.length) setLabels(labels);
++    setIcons();
 +    if (last) draw(last.pan, last.zoom);
 +    return true;
 +  }
@@ -101912,6 +102115,8 @@ index 0000000000..96cc54389b
 +  function draw(pan, zoom, turn = spin) {
 +    spin = turn;
 +    last = { pan: { x: pan.x, y: pan.y }, zoom };
++    const fresh = ok ? Icons.takeUploads() : [];
++    if (fresh.length) { send({ iconPixels: fresh }); setIcons(); }
 +    if (ok) send({ pan: [pan.x, pan.y], zoom, t: performance.now(), spin, offT, snap, push, sky: skyState(pan, zoom) });
 +  }
 +
@@ -101933,14 +102138,14 @@ index 0000000000..96cc54389b
 +    return out;
 +  }
 +
-+  return { init, prewarm, resize, setSites, setRuns, setOffsets, setMotion, setHue, setMark, setDim, setLabels, setLabelState, setEdges, warmText, animating, draw, shot, perf, STRIDE, EDGE_STRIDE };
++  return { init, prewarm, resize, setSites, setRuns, setOffsets, setMotion, setHue, setMark, setDim, setLabels, setIcons, setLabelState, setEdges, warmText, animating, draw, shot, perf, STRIDE, EDGE_STRIDE };
 +})();
 diff --git a/browser/content/celesta/celestaBarsChild.sys.mjs b/browser/content/celesta/celestaBarsChild.sys.mjs
 new file mode 100644
-index 0000000000..fc3a04e59f
+index 0000000000..83801bcee4
 --- /dev/null
 +++ b/browser/content/celesta/celestaBarsChild.sys.mjs
-@@ -0,0 +1,83 @@
+@@ -0,0 +1,174 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -101953,14 +102158,74 @@ index 0000000000..fc3a04e59f
 +// sees the real pointer even where the OS keeps the window's own top pixels
 +// for resizing, which a hot zone in the chrome cannot. The pointer must stay
 +// near the edge for DWELL_MS, so passing through it does not reveal the bars.
++// The window answers whether one of the bars' surfaces is there at all.
++//
++// Pages run up to the window's top edge, so their empty places there move the
++// window like a title bar does: pressing one and dragging tells the window to
++// start a native move, and double-clicking one maximizes it.
 +const NEAR_PREF = "Celesta.bars.activation";
 +const AWAY_PX = 80;
 +const DWELL_MS = 150;
++const TITLE_PX = 60;
++const DRAG_START_PX = 4;
++// what a press belongs to, besides anything with a click listener or a cursor of its own
++const CLICKABLE = `a, button, input, select, textarea, label, summary, option, video, audio, iframe, object, embed,
++  canvas, dialog, [contenteditable], [onclick], [onmousedown], [draggable="true"], [tabindex]:not([tabindex="-1"]),
++  [role="button"], [role="link"], [role="tab"], [role="menuitem"], [role="option"], [role="slider"], [role="textbox"],
++  [role="combobox"], [role="checkbox"], [role="switch"]`;
++const PRESS_EVENTS = new Set(["click", "mousedown", "mouseup", "pointerdown", "pointerup", "touchstart"]);
++
++/* true for a place in the page that does nothing when pressed */
++function isEmptyPlace(event, win) {
++  const { clientX: x, clientY: y } = event;
++  const root = win.document.documentElement;
++  // a scrollbar is no place in the page
++  if (x >= root.clientWidth || event.originalTarget?.isNativeAnonymous) {
++    return false;
++  }
++  for (let node = event.composedTarget; node; node = node.flattenedTreeParentNode) {
++    if (!win.Element.isInstance(node)) {
++      continue;
++    }
++    const style = win.getComputedStyle(node);
++    if (node.matches(CLICKABLE) || !["auto", "default"].includes(style.cursor)) {
++      return false;
++    }
++    // a listener on something as wide as the page is for the clickable parts within it
++    if (
++      node.getBoundingClientRect().width < root.clientWidth * 0.9 &&
++      Services.els.getListenerInfoFor(node).some(l => PRESS_EVENTS.has(l.type) && !l.inSystemEventGroup)
++    ) {
++      return false;
++    }
++  }
++  // text can be selected
++  const caret = win.document.caretPositionFromPoint(x, y);
++  if (win.Text.isInstance(caret?.offsetNode)) {
++    const range = win.document.createRange();
++    range.selectNodeContents(caret.offsetNode);
++    return ![...range.getClientRects()].some(r => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom);
++  }
++  return true;
++}
 +
 +export class CelestaBarsChild extends JSWindowActorChild {
 +  handleEvent(event) {
++    if (event.type == "mousedown" || event.type == "mouseup") {
++      this.press(event);
++      return;
++    }
++    if (this.pressed && event.type == "mousemove") {
++      if (!(event.buttons & 1)) {
++        this.pressed = null;
++      } else if (Math.hypot(event.screenX - this.pressed.x, event.screenY - this.pressed.y) >= DRAG_START_PX) {
++        this.pressed = null;
++        this.sendAsyncMessage("CelestaBars:Drag");
++      }
++    }
 +    const side = Services.prefs.getBoolPref("Celesta.tabs.vertical", false);
 +    const { clientX: x, clientY: y } = event;
++    this.at = { x: x / this.contentWindow.innerWidth, y: y / this.contentWindow.innerHeight };
 +    // Settings > Home > Floating bars: how close to the edge the pointer must come
 +    const NEAR_PX = Services.prefs.getIntPref(NEAR_PREF, 3);
 +    let near;
@@ -102002,9 +102267,40 @@ index 0000000000..fc3a04e59f
 +  }
 +
 +  send(near) {
-+    if (near !== this.near) {
-+      this.near = near;
-+      this.sendAsyncMessage("CelestaBars:Near", near);
++    if (near === this.near) {
++      return;
++    }
++    this.near = near;
++    this.sendQuery("CelestaBars:Near", { near, ...this.at }).then(
++      shown => {
++        if (near && !shown) {
++          this.near = false;   // no surface there: moving along the edge asks again
++        }
++      },
++      () => {}   // the page went away
++    );
++  }
++
++  press(event) {
++    if (event.type == "mouseup") {
++      if (this.pressed) {
++        // the press was kept from the page's own focus handling
++        this.document.activeElement?.blur();
++      }
++      this.pressed = null;
++      return;
++    }
++    if (
++      event.button || event.defaultPrevented || !event.isTrusted || event.clientY >= TITLE_PX ||
++      this.document.fullscreenElement || !isEmptyPlace(event, this.contentWindow)
++    ) {
++      return;
++    }
++    event.preventDefault();   // or it would start selecting text
++    if (event.detail == 2) {
++      this.sendAsyncMessage("CelestaBars:Maximize");
++    } else {
++      this.pressed = { x: event.screenX, y: event.screenY };
 +    }
 +  }
 +
@@ -102026,19 +102322,70 @@ index 0000000000..fc3a04e59f
 +}
 diff --git a/browser/content/celesta/celestaBarsParent.sys.mjs b/browser/content/celesta/celestaBarsParent.sys.mjs
 new file mode 100644
-index 0000000000..47767d0156
+index 0000000000..0c1dee973c
 --- /dev/null
 +++ b/browser/content/celesta/celestaBarsParent.sys.mjs
-@@ -0,0 +1,13 @@
+@@ -0,0 +1,64 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 +
++const lazy = {};
++ChromeUtils.defineESModuleGetters(lazy, {
++  ctypes: "resource://gre/modules/ctypes.sys.mjs",
++});
++
++/* Has Windows move the window with the pointer, as from a title bar (so it snaps
++   to the screen's edges and un-maximizes too). The left button must really be
++   down: the request comes from a page's process. */
++function startMove(win) {
++  const { ctypes } = lazy;
++  const user32 = ctypes.open("user32.dll");
++  try {
++    const VK_LBUTTON = 1, WM_NCLBUTTONDOWN = 0xa1, HTCAPTION = 2;
++    const POINT = new ctypes.StructType("POINT", [{ x: ctypes.int32_t }, { y: ctypes.int32_t }]);
++    const winapi = (name, ...types) => user32.declare(name, ctypes.winapi_abi, ...types);
++    if (winapi("GetKeyState", ctypes.int16_t, ctypes.int)(VK_LBUTTON) >= 0) {
++      return;
++    }
++    const hwnd = win.docShell.treeOwner.QueryInterface(Ci.nsIInterfaceRequestor).getInterface(Ci.nsIBaseWindow).nativeHandle;
++    const at = new POINT();
++    winapi("GetCursorPos", ctypes.bool, POINT.ptr)(at.address());
++    winapi("ReleaseCapture", ctypes.bool)();
++    winapi("PostMessageW", ctypes.bool, ctypes.voidptr_t, ctypes.uint32_t, ctypes.uintptr_t, ctypes.intptr_t)(
++      ctypes.voidptr_t(ctypes.UInt64(hwnd)), WM_NCLBUTTONDOWN, HTCAPTION, ((at.y & 0xffff) << 16) | (at.x & 0xffff)
++    );
++  } finally {
++    user32.close();
++  }
++}
++
 +export class CelestaBarsParent extends JSWindowActorParent {
 +  receiveMessage(message) {
-+    if (message.name == "CelestaBars:Near") {
-+      this.browsingContext.topChromeWindow?.CelestaBars?.near(message.data === true);
++    const win = this.browsingContext.topChromeWindow;
++    if (!win?.CelestaBars) {
++      return false;
 +    }
++    switch (message.name) {
++      case "CelestaBars:Near": {
++        const box = this.browsingContext.embedderElement.getBoundingClientRect();
++        const { near, x, y } = message.data;
++        return win.CelestaBars.near(near === true, box.left + x * box.width, box.top + y * box.height);
++      }
++      case "CelestaBars:Drag":
++        if (win.windowState != win.STATE_FULLSCREEN) {
++          startMove(win);
++        }
++        break;
++      case "CelestaBars:Maximize":
++        if (win.windowState == win.STATE_MAXIMIZED) {
++          win.restore();
++        } else if (win.windowState == win.STATE_NORMAL) {
++          win.maximize();
++        }
++        break;
++    }
++    return undefined;
 +  }
 +}
 +
@@ -102501,10 +102848,10 @@ index 0000000000..117381b29a
 +}
 diff --git a/browser/content/celesta/celestaHomeChild.sys.mjs b/browser/content/celesta/celestaHomeChild.sys.mjs
 new file mode 100644
-index 0000000000..0a7aa124dc
+index 0000000000..bdcc3e7773
 --- /dev/null
 +++ b/browser/content/celesta/celestaHomeChild.sys.mjs
-@@ -0,0 +1,422 @@
+@@ -0,0 +1,466 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -102516,7 +102863,6 @@ index 0000000000..0a7aa124dc
 +  CelestaSkyStars: ["Celesta.home.stars", true],
 +  CelestaUncategorized: ["Celesta.home.showUncategorized", true],
 +  CelestaLinks: ["Celesta.home.showLinks", true],
-+  CelestaLogos: ["Celesta.home.logos", "hover"],
 +  CelestaWarn: ["Celesta.home.warnFlagged", true],
 +  CelestaBg: ["Celesta.home.background", "nebula"],
 +  CelestaMaxFps: ["Celesta.home.maxFps", 30],
@@ -102529,12 +102875,18 @@ index 0000000000..0a7aa124dc
 +
 +const lazy = {};
 +ChromeUtils.defineESModuleGetters(lazy, {
++  NetUtil: "resource://gre/modules/NetUtil.sys.mjs",
 +  applyTheme: "chrome://celesta/content/celestaTheme.sys.mjs",
 +  snapshotFresh: "chrome://celesta/content/celestaTheme.sys.mjs",
 +});
 +
 +// longest dive (graph.js stepWarp); the page reports the end with "Celesta-warped"
 +const WARP_MAX_MS = 1800;
++
++// fetchIcon
++const ICON_HOSTS = /^https:\/\/(icons\.duckduckgo\.com\/ip3\/|t0\.gstatic\.com\/faviconV2\?)/;
++const ICON_TIMEOUT_MS = 4000;
++const MAX_ICON_BYTES = 1024 * 1024;
 +
 +// the start pages in this process: one that moves tells the others ("Celesta-busy")
 +const pages = new Set();
@@ -102797,8 +103149,47 @@ index 0000000000..0a7aa124dc
 +        () => {}
 +      )
 +    );
++    win.addEventListener("Celesta-icon", e => this.fetchIcon(e.detail));
 +    this.contentWindow.addEventListener("Celesta-connect", e => this.sendAsyncMessage("CelestaHome:Connect", { url: String(e.detail?.url || "") }));
 +    this.contentWindow.addEventListener("Celesta-perf", e => this.sendAsyncMessage("CelestaHome:Perf", Cu.cloneInto(e.detail, {})));
++  }
++
++  /* a logo's bytes for icons.js, which may not read another site's pictures
++     itself. Loaded for the page, as an <img> in it would be: the same private
++     window, container or Tor proxy, but without cookies. */
++  fetchIcon({ id, url }) {
++    const win = this.contentWindow;
++    const reply = bytes => {
++      if (alive(win)) {
++        win.dispatchEvent(new win.CustomEvent("Celesta-icon-data", { detail: Cu.cloneInto({ id, bytes }, win) }));
++      }
++    };
++    try {
++      if (!ICON_HOSTS.test(url)) {
++        throw new Error("not a logo service");
++      }
++      const channel = lazy.NetUtil.newChannel({
++        uri: url,
++        loadingNode: this.document,
++        securityFlags: Ci.nsILoadInfo.SEC_ALLOW_CROSS_ORIGIN_INHERITS_SEC_CONTEXT,
++        contentPolicyType: Ci.nsIContentPolicy.TYPE_IMAGE,
++      });
++      channel.loadFlags |= Ci.nsIRequest.LOAD_ANONYMOUS | Ci.nsIRequest.LOAD_BACKGROUND;
++      const timer = win.setTimeout(() => channel.cancel(Cr.NS_BINDING_ABORTED), ICON_TIMEOUT_MS);
++      lazy.NetUtil.asyncFetch(channel, (stream, status, request) => {
++        win.clearTimeout?.(timer);
++        let bytes = null;
++        try {
++          const size = Components.isSuccessCode(status) && request.QueryInterface(Ci.nsIHttpChannel).requestSucceeded ? stream.available() : 0;
++          if (size && size < MAX_ICON_BYTES) {
++            bytes = lazy.NetUtil.readInputStream(stream, size);
++          }
++        } catch {}
++        reply(bytes);
++      });
++    } catch {
++      reply(null);
++    }
 +  }
 +
 +  // the merged catalogue for boot.js (globalThis.CelestaBin): read it here
@@ -105275,10 +105666,10 @@ index 0000000000..8a7b41cd33
 +}
 diff --git a/browser/content/celesta/chrome.css b/browser/content/celesta/chrome.css
 new file mode 100644
-index 0000000000..7ce8d4e191
+index 0000000000..320e84e0cb
 --- /dev/null
 +++ b/browser/content/celesta/chrome.css
-@@ -0,0 +1,1019 @@
+@@ -0,0 +1,1049 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -105459,6 +105850,27 @@ index 0000000000..7ce8d4e191
 +  transition: opacity .25s ease;
 +}
 +
++/* between and beside their surfaces the bars let the pointer through to the page
++   (which moves the window from its own empty places: celestaBarsChild.sys.mjs) */
++:root:not([customizing]) #navigator-toolbox:not([inFullscreen]) {
++  &,
++  & .browser-titlebar {
++    -moz-window-dragging: default;
++  }
++
++  &,
++  & > :is(#TabsToolbar, #toolbar-menubar, #Celesta-bookmarks-bar) {
++    pointer-events: none;
++  }
++
++  & > *,
++  & #TabsToolbar :is(#Celesta-tabs, .titlebar-buttonbox-container, toolbarbutton, toolbaritem),
++  & #toolbar-menubar :is(menubar, toolbarbutton),
++  & #Celesta-bookmarks {
++    pointer-events: auto;
++  }
++}
++
 +/* the window's shared start page, over the tab on the start page (chrome.js setUpSharedStart) */
 +#tabbrowser-tabbox {
 +  position: relative;
@@ -105495,11 +105907,12 @@ index 0000000000..7ce8d4e191
 +  inset-block-start: 0;
 +  inset-inline-start: 0;
 +  width: 100vw;
-+  height: var(--Celesta-hotzone, 3px);
++  /* no taller: it covers the page, which reports the pointer below it itself */
++  height: min(var(--Celesta-hotzone, 3px), 3px);
 +  -moz-window-dragging: no-drag;
 +
 +  &.side {
-+    width: var(--Celesta-hotzone, 3px);
++    width: min(var(--Celesta-hotzone, 3px), 3px);
 +    height: 100vh;
 +  }
 +
@@ -105509,11 +105922,19 @@ index 0000000000..7ce8d4e191
 +  }
 +}
 +
-+/* the window drags from the whole top strip, never from a button */
++/* the window drags from the tabs' surface, and from the whole top strip on the start page, never from a button */
 +/* as tall as the tab bubbles, so the address bar does not cover them */
 +#TabsToolbar {
 +  position: relative;
 +  min-height: calc(38px * var(--Celesta-bars-scale, 1));
++
++  :root[Celesta-on-start]:not([Celesta-bars-hidden]) & {
++    pointer-events: auto !important;
++    -moz-window-dragging: drag !important;
++  }
++}
++
++#Celesta-tabs {
 +  -moz-window-dragging: drag;
 +}
 +
@@ -106300,10 +106721,10 @@ index 0000000000..7ce8d4e191
 +}
 diff --git a/browser/content/celesta/chrome.js b/browser/content/celesta/chrome.js
 new file mode 100644
-index 0000000000..788cbc09ea
+index 0000000000..3f831ed5b7
 --- /dev/null
 +++ b/browser/content/celesta/chrome.js
-@@ -0,0 +1,1905 @@
+@@ -0,0 +1,1932 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -107101,6 +107522,8 @@ index 0000000000..788cbc09ea
 +  const BOOKMARKS_VISIBILITY_PREF = "browser.toolbars.bookmarks.visibility";
 +  function showBookmarks() {
 +    const mode = Services.prefs.getCharPref(BOOKMARKS_VISIBILITY_PREF, "always");
++    // the start page is one big picture to press: there the whole strip moves the window
++    document.documentElement.toggleAttribute("Celesta-on-start", isStartPage(gBrowser.currentURI));
 +    const wanted = mode == "always" || (mode == "newtab" && isStartPage(gBrowser.currentURI));
 +    bookmarksEl.hidden = !bookmarksEl.childElementCount || !wanted;
 +  }
@@ -107134,7 +107557,8 @@ index 0000000000..788cbc09ea
 +  }
 +
 +  // Bars fade out Celesta.bars.hideDelay ms after the pointer leaves them; thin hot zones
-+  // along the top (and the side in vertical mode) bring them back. Open
++  // along the top (and the side in vertical mode) bring them back, where one of
++  // the bars' surfaces is near. Open
 +  // popups and focus inside the toolbox keep them up.
 +  function setUpAutoHide() {
 +    const root = document.documentElement;
@@ -107144,6 +107568,15 @@ index 0000000000..788cbc09ea
 +    let pointerNearEdge = false;
 +    const NOTICE_MS = 8000;
 +    let noticeUntil = 0;
++    // Whether the pointer, at the window's top or side edge, is beside one of the
++    // bars' surfaces (hidden, they still have their places)
++    const SURFACE_MARGIN = 40;
++    const nearSurface = (x, y) =>
++      [...toolbox.querySelectorAll("#Celesta-tabs, #Celesta-bookmarks, .titlebar-buttonbox-container, #nav-bar > *, #toolbar-menubar menubar, notification-message")]
++        .map(surface => surface.getBoundingClientRect())
++        .some(r => r.width &&
++          x > r.left - SURFACE_MARGIN && x < r.right + SURFACE_MARGIN &&
++          y > r.top - SURFACE_MARGIN * 3 && y < r.bottom + SURFACE_MARGIN);
 +    const show = () => {
 +      clearTimeout(timer);
 +      root.removeAttribute("Celesta-bars-hidden");
@@ -107164,14 +107597,21 @@ index 0000000000..788cbc09ea
 +    for (const side of ["top", "side"]) {
 +      const zone = el("div", "Celesta-hotzone " + side);
 +      // the pointer must rest in the zone briefly: passing through does nothing
-+      let dwell = 0;
-+      zone.addEventListener("mouseenter", () => {
-+        dwell = setTimeout(() => {
-+          show();
-+          scheduleHide();
++      let dwell = 0, at;
++      zone.addEventListener("mousemove", e => {
++        at = e;
++        dwell ||= setTimeout(() => {
++          dwell = 0;
++          if (nearSurface(at.clientX, at.clientY)) {
++            show();
++            scheduleHide();
++          }
 +        }, 150);
 +      });
-+      zone.addEventListener("mouseleave", () => clearTimeout(dwell));
++      zone.addEventListener("mouseleave", () => {
++        clearTimeout(dwell);
++        dwell = 0;
++      });
 +      document.body.append(zone);
 +    }
 +    // counted from the popups themselves: a running count drifts when a
@@ -107214,12 +107654,17 @@ index 0000000000..788cbc09ea
 +    }, true);
 +    scheduleHide();
 +    window.CelestaBars = {
-+      near(isNear) {
++      // the page's pointer is at the edge, at x, y in the window; false if no surface is near
++      near(isNear, x, y) {
++        if (isNear && root.hasAttribute("Celesta-bars-hidden") && !nearSurface(x, y)) {
++          return false;
++        }
 +        pointerNearEdge = isNear;
 +        if (isNear) {
 +          show();
 +        }
 +        scheduleHide();
++        return isNear;
 +      },
 +    };
 +    try {
@@ -107230,11 +107675,14 @@ index 0000000000..788cbc09ea
 +          events: {
 +            mousemove: { mozSystemGroup: true },
 +            mouseout: { mozSystemGroup: true },
++            // system listeners come after text selection has begun: too late to prevent it
++            mousedown: {},
++            mouseup: { mozSystemGroup: true },
 +          },
 +        },
 +        messageManagerGroups: ["browsers"],
 +        includeChrome: true,
-+        // websites run in untrusted processes; the child only sends a boolean
++        // websites run in untrusted processes; the parent takes only a place and a window move
 +        safeForUntrustedWebProcess: true,
 +      });
 +      ChromeUtils.registerWindowActor("CelestaMedia", {
@@ -108336,10 +108784,10 @@ index 0000000000..cad8621b82
 +};
 diff --git a/browser/content/celesta/graph.js b/browser/content/celesta/graph.js
 new file mode 100644
-index 0000000000..c7bf0d55e4
+index 0000000000..a5716c7cd4
 --- /dev/null
 +++ b/browser/content/celesta/graph.js
-@@ -0,0 +1,3172 @@
+@@ -0,0 +1,3140 @@
 +/* ============================================================
 +   Star network graph + right-click floating omnibox
 +   World coordinates: (0,0) = viewport center at scale 1
@@ -108869,8 +109317,6 @@ index 0000000000..c7bf0d55e4
 +   before this script runs (missing when the page is opened as a plain file) */
 +const SETTINGS = document.documentElement.dataset;
 +const setting = (key, fallback) => (SETTINGS[key] ?? String(fallback));
-+const LOGOS_ALWAYS = setting("CelestaLogos", "hover") === "always";
-+if (LOGOS_ALWAYS) document.documentElement.classList.add("logos-always");
 +// hiding uncategorized sites keeps everyone else's positions: the layout
 +// is still computed (and cached) for the whole database
 +// si: the site's index in SITES, which is how the cached layout stores it
@@ -108952,8 +109398,7 @@ index 0000000000..c7bf0d55e4
 +let zoomAnchor = null;       // { wx, wy, sx, sy } keeps cursor point fixed while easing
 +let camReset = null;         // { from, t0, dur } eases the camera home (Back button)
 +let lastT = 0;               // for dt-based easing in frame()
-+let pointerScreen = { x: -1e5, y: -1e5 };  // for proximity icon reveal
-+const revealEase = { x: -1e5, y: -1e5 };      // eased copy, so the reveal trails the cursor
++let pointerScreen = { x: -1e5, y: -1e5 };
 +let pointerMoved = true;      // proximity checks only rerun when the pointer or camera moves
 +let lastCam = "";
 +let panDrag = null;           // { startX, startY, panX, panY } when panning background
@@ -109380,34 +109825,20 @@ index 0000000000..c7bf0d55e4
 +}
 +
 +/* favicon sources tried in order; letter monogram is the last resort */
-+// big bubbles ask for a large icon first so the logo stays sharp
-+const ICON_SRCS = (d, big) => [
-+  ...(big ? [`https://www.google.com/s2/favicons?domain=${d}&sz=256`] : []),
++const ICON_SRCS = (d) => [
 +  `https://icons.duckduckgo.com/ip3/${d}.ico`,
 +  `https://www.google.com/s2/favicons?domain=${d}&sz=64`,
 +  `https://icon.horse/icon/${d}`,
 +  `https://${d}/favicon.ico`,
 +];
-+function iconImg(domain, lazy = false, big = false) {   // build an <img> that walks the chain
-+  const img = document.createElement("img");
-+  img.alt = ""; img.decoding = "async"; img.loading = "lazy"; img.dataset.si = 0; img.dataset.domain = domain;
-+  if (big) img.dataset.big = "1";
-+  if (!lazy) img.src = ICON_SRCS(domain, big)[0];
-+  img.onerror = () => iconNext(img);
-+  return img;
-+}
-+function loadIcon(n) {
-+  if (n._img && !n._img.src && !iconsHeld) n._img.src = ICON_SRCS(n.domain, !!n._img.dataset.big)[0];
-+}
-+/* A logo still loading when a dive leaves the page keeps the page out of the
-+   back/forward cache (Back then rebuilds it): the dive stops them and starts
-+   none, and coming back starts them again. The dive's own target (but) keeps
-+   loading until the page is left. */
++/* A logo in a list still loading when a dive leaves the page keeps the page out
++   of the back/forward cache (Back then rebuilds it): the dive stops them and
++   starts none, and coming back starts them again. */
 +let iconsHeld = false, tintAbort = null;
-+function holdIcons(but) {
++function holdIcons() {
 +  iconsHeld = true;
 +  for (const img of document.images) {
-+    if (img !== but && !img.complete && img.getAttribute("src")) { img.dataset.held = img.getAttribute("src"); img.removeAttribute("src"); }
++    if (!img.complete && img.getAttribute("src")) { img.dataset.held = img.getAttribute("src"); img.removeAttribute("src"); }
 +  }
 +  tintAbort?.();
 +}
@@ -109415,13 +109846,12 @@ index 0000000000..c7bf0d55e4
 +  if (!iconsHeld) return;
 +  iconsHeld = false;
 +  for (const img of document.querySelectorAll("img[data-held]")) { img.src = img.dataset.held; delete img.dataset.held; }
-+  for (const n of domNodes) loadIcon(n);
 +}
-+function iconNext(img) {                         // called from the delegated error listener and iconImg
-+  const srcs = ICON_SRCS(img.dataset.domain, !!img.dataset.big);
++function iconNext(img) {                         // called from the delegated error listener
++  const srcs = ICON_SRCS(img.dataset.domain);
 +  const i = (+img.dataset.si || 0) + 1;
 +  if (i < srcs.length) { img.dataset.si = i; img.src = srcs[i]; }
-+  else { img.remove(); img.closest?.(".orb")?.classList.remove("has-img"); }   // letter last resort
++  else img.remove();
 +}
 +function iconTag(d) {                            // same chain, as an HTML fragment
 +  return `<img data-si="0" data-chain data-domain="${d}" src="${ICON_SRCS(d)[0]}" alt="" loading="lazy" decoding="async">`;
@@ -109525,7 +109955,6 @@ index 0000000000..c7bf0d55e4
 +    setTimeout(() => { if (!domNodes.has(n)) el.remove(); }, 120);
 +  }
 +  domNodes.delete(n);
-+  if (n._near) { n._near = false; n.el.classList.remove("near"); }
 +  if (hovered === n) { hovered = null; refreshLit(); }
 +}
 +function applyLogoTint(img) {
@@ -109534,12 +109963,11 @@ index 0000000000..c7bf0d55e4
 +  idle(() => tintIcon(img), { timeout: 2000 });
 +}
 +function tintIcon(img) {
-+  const host = img.closest(".node, #suggestions li");
++  const host = img.closest("#suggestions li");
 +  if (!host) return;
 +  const domain = img.dataset.domain;
 +  const set = (h) => {
 +    host.style.setProperty("--hue", h);
-+    if (host._n) Bubbles.setHue(host._n.idx, h);     // the GPU circle takes the logo's color too
 +  };
 +  tintsReady.then(() => {
 +    if (domain && TINT_CACHE.has(domain)) {
@@ -109569,12 +109997,6 @@ index 0000000000..c7bf0d55e4
 +  el._n = n;
 +  el.querySelector(".mono").textContent = n.name[0];
 +  if (n.risk) el.title = `${n.domain} — flagged: ${n.risk.split("|").join(", ")}`;
-+  const orb = el.querySelector(".orb");
-+  const img = iconImg(n.domain, true, bubbleSize(n) >= 72);   // src is set when it first comes on screen
-+  orb.classList.add("has-img");            // letter stays hidden while an icon may still load
-+  orb.appendChild(img);
-+  img.addEventListener("load", () => applyLogoTint(img), { once: true });
-+  n._img = img;
 +  bindNode(el, n);
 +  n.el = el;
 +  if (lockedNode === n) el.classList.add("locked");
@@ -109879,7 +110301,6 @@ index 0000000000..c7bf0d55e4
 +  pointerMoved = true;
 +  if (!n) return;
 +  showDom(n);
-+  loadIcon(n);
 +  n.el.classList.add("key");
 +  $("#mapsay").textContent = describe(n);
 +  const at = onScreen(n), edge = 90;
@@ -110028,8 +110449,8 @@ index 0000000000..c7bf0d55e4
 +
 +function toWorld(sx, sy) { return { x: (sx - pan.x) / zoom, y: (sy - pan.y) / zoom }; }
 +/* sites smaller than this on screen are drawn only by the GPU layer
-+   (bubbles.js); bigger ones also get a DOM bubble with logo and name */
-+const DUST_PX = 30;
++   (bubbles.js); bigger ones also get a logo and a DOM bubble */
++const DUST_PX = 14, NAME_PX = 20;   // …and smaller than this without a name
 +
 +/* spatial index: sites bucketed by world position, each cell biggest first,
 +   so a camera move only visits sites in view that are big enough for a DOM
@@ -110224,8 +110645,25 @@ index 0000000000..c7bf0d55e4
 +      dim: filterTags.length > 0 && !matchesTags(n),
 +    });
 +  }
-+  Bubbles.setLabels([...labelOf.values()], redraw);
++  Bubbles.setLabels([...labelOf.values()].filter((l) => 2 * l.dy * zoom >= NAME_PX), redraw);
++  pushIcons();
 +}
++/* the logos of the same sites (icons.js) */
++function pushIcons(now) {
++  for (const [n, l] of labelOf) { l.domain = n.domain; l.name = n.name; l.half = Math.min(36, 0.29 * bubbleSize(n)); l.px = 2 * l.half * zoom * (devicePixelRatio || 1); }
++  const list = [...labelOf.values()].filter((l) => l.domain);
++  if (!warp || now) Icons.want([...list], now);   // a dive starts no loads but its own
++  Bubbles.setIcons(list);
++}
++Icons.onChange = kick;
++// a bubble takes its logo's colour, kept for later visits
++let tintsDue = 0;
++Icons.onHue = (domain, hue) => tintsReady.then(() => {
++  if (TINT_CACHE.get(domain) === hue) return;
++  TINT_CACHE.set(domain, hue);
++  for (const n of shown) if (n.domain === domain) tintFromCache(n);
++  if (!tintsDue) tintsDue = setTimeout(() => { tintsDue = 0; saveTints(); }, 3000);
++});
 +
 +/* ---------------- right-click: floating omnibox ---------------- */
 +const omnibox = $("#omnibox"), omni = $("#omni"), suggEl = $("#suggestions");
@@ -110411,19 +110849,12 @@ index 0000000000..c7bf0d55e4
 +  } else {
 +    target = (host && siteOf(host)) || graphNodes[0];
 +  }
-+  // the target shows its logo wherever it is, even off screen or too small for a DOM bubble
++  // the target shows its logo (its letter until that is there) wherever it is, even off screen or too small for a DOM bubble
 +  if (target.domain && target.pos) {
 +    showDom(target);
 +    shown.add(target);
-+    const img = target._img, orb = img?.closest(".orb");
-+    if (orb) {
-+      img.loading = "eager"; img.decoding = "sync";
-+      if (!(img.complete && img.naturalWidth)) {   // its letter until the logo is there
-+        orb.classList.remove("has-img");
-+        img.addEventListener("load", () => orb.classList.add("has-img"), { once: true });
-+      }
-+    }
-+    loadIcon(target);
++    pushLabels(false);
++    pushIcons(true);
 +  }
 +  hideOmnibox();
 +  startConnecting(url);                        // begin the network handshake now, not after the fade
@@ -110451,7 +110882,7 @@ index 0000000000..c7bf0d55e4
 +    .map((n) => { const p = posOf(n); return [(p.x - tp.x) ** 2 + (p.y - tp.y) ** 2, n]; })
 +    .sort((a, b) => a[0] - b[0]).slice(0, 6)
 +    .forEach(([, n], i) => setTimeout(() => { if (warp) playCelesta(n.domain); }, 140 * i));
-+  holdIcons(target._img);
++  holdIcons();
 +  try { history.replaceState({ ...history.state, CelestaDive: { x: tp.x, y: tp.y }, CelestaLock: target.id }, ""); } catch {}
 +  // the window loads the site in the tab under this page while the dive plays
 +  if (LIVE && !opts?.noNavigate) dispatchEvent(new CustomEvent("Celesta-open", { detail: { url } }));
@@ -110874,8 +111305,9 @@ index 0000000000..c7bf0d55e4
 +  nearby = Array.from(next, (n) => { const home = n.home; return { n, x: home.x, y: home.y, o: 4 * n.ci, k: 2 * n.idx, r: bubbleSize(n) / 2 }; });
 +  return next;
 +}
-+// px a second: while the camera pans faster, no new HTML bubbles (nobody can read a logo then)
++// px a second: while the camera pans faster, no new HTML bubbles
 +const FAST_PAN = 700;
++const NEAR_PX = 60;   // how far from a bubble's edge the pointer gets it one
 +let panAt = null;
 +function kick() {
 +  if (!framePending) { framePending = true; requestAnimationFrame(frame); }
@@ -111001,7 +111433,7 @@ index 0000000000..c7bf0d55e4
 +  const camKey = pan.x.toFixed(1) + "," + pan.y.toFixed(1) + "," + zoom.toFixed(4);
 +  const camMoved = camKey !== lastCam;
 +  lastCam = camKey;
-+  if (camMoved) { lastCamMoveAt = t; stepPhysics(performance.now()); }
++  if (camMoved) { lastCamMoveAt = t; Icons.moved(); stepPhysics(performance.now()); }
 +  // the galaxy turns every frame, from the frame's own time (a tick at a
 +  // time stepped); HTML and GPU take the same turn
 +  // a frame that only follows the pointer turns nothing until the next turn is due
@@ -111019,47 +111451,31 @@ index 0000000000..c7bf0d55e4
 +  const vx0 = -pan.x / zoom, vx1 = (innerWidth - pan.x) / zoom;
 +  const vy0 = -pan.y / zoom, vy1 = (innerHeight - pan.y) / zoom;
 +  const checkNear = !warp && (turn || pointerMoved);
-+  const nearR2 = (170 * Math.min(1, Math.max(0.3, zoom / homeZoom))) ** 2;
-+  // logos show around the pointer, or the screen's centre while the pointer
-+  // is locked for an endless drag (it is hidden and does not move)
-+  // the reveal point trails the real pointer slightly: icons catch up instead of snapping
-+  if (document.pointerLockElement) { revealEase.x = innerWidth / 2; revealEase.y = innerHeight / 2; }
-+  else { revealEase.x += (pointerScreen.x - revealEase.x) * 0.16; revealEase.y += (pointerScreen.y - revealEase.y) * 0.16; }
-+  const reveal = revealEase;
 +  pointerMoved = false;
 +  if (turn && warp) {
 +    Bubbles.draw(pan, zoom, spinTable);
++    lockedNode?.el?.querySelector(".orb").classList.toggle("has-logo", !!Icons.tileOf(lockedNode.domain));
 +  } else if (turn || easing) {
 +    // names for every site big enough on screen, drawn on the GPU
 +    const next = lookUp(t, vx0, vx1, vy0, vy1);
-+    let changed = next.size !== shown.size;
-+    if (next !== shown) for (const n of next) {
-+      if (!shown.has(n)) { changed = true; tintFromCache(n); }
++    if (next !== shown) {
++      for (const n of next) if (!shown.has(n)) tintFromCache(n);
++      shown = next;
++      pushLabels(false);
 +    }
-+    shown = next;
-+    if (changed) pushLabels(false);
 +    Bubbles.draw(pan, zoom, spinTable);
 +  }
 +  if (checkNear) {
-+    // An HTML bubble (logo, hover, clicks) only near the pointer, plus the
-+    // locked one: with one for every bubble on screen, a pan spent most of
-+    // each frame laying them out and repainting them. The reveal radius
-+    // shrinks as you zoom out and reaches past a big bubble's edge.
++    // An HTML bubble (hover, clicks) only near the pointer: with one for every
++    // bubble on screen, a pan spent most of each frame laying them out.
 +    const want = new Set();
-+    const nearR = Math.sqrt(nearR2);
 +    const fast = panAt && Math.hypot(pan.x - panAt.x, pan.y - panAt.y) > FAST_PAN * dt / 1000;
 +    if (fast) pointerMoved = true;   // look again next frame
 +    for (const { n, x: hx, y: hy, o, k, r: wr } of nearby) {
 +      const lx = hx + pushOf(k), ly = hy + pushOf(k + 1), c = spinTable[o], s = spinTable[o + 1], r = wr * zoom;
 +      const sx = pan.x + (c * lx - s * ly + spinTable[o + 2]) * zoom, sy = pan.y + (s * lx + c * ly + spinTable[o + 3]) * zoom;
-+      const near = (sx - reveal.x) ** 2 + (sy - reveal.y) ** 2 < (nearR + r) ** 2;
-+      if (fast && !domNodes.has(n)) continue;
-+      if (near || LOGOS_ALWAYS) want.add(n);
-+      if (near !== !!n._near) {
-+        n._near = near;
-+        if (near) { showDom(n); loadIcon(n); }
-+        n.el?.classList.toggle("near", near);
-+      }
++      const near = (sx - pointerScreen.x) ** 2 + (sy - pointerScreen.y) ** 2 < (NEAR_PX + r) ** 2;
++      if (near && (!fast || domNodes.has(n))) want.add(n);
 +    }
 +    for (const n of domNodes) if (!want.has(n)) hideDom(n);
 +    for (const n of want) if (!domNodes.has(n)) showDom(n);
@@ -111489,7 +111905,7 @@ index 0000000000..c7bf0d55e4
 +    for (const sel of ["#chrome", "#hint", "#sitecount", "#randombtn", "#soundbtn", "#volume"]) {
 +      const el = document.querySelector(sel); if (el) el.style.display = "none";
 +    }
-+    try { Bubbles.setLabels([]); } catch {}   // no names or category captions in the shot
++    try { Bubbles.setLabels([]); Bubbles.setIcons([]); } catch {}   // no names or category captions in the shot
 +    pan = { x: innerWidth / 2, y: innerHeight / 2 };
 +    applyScene();
 +  } else {
@@ -111512,6 +111928,222 @@ index 0000000000..c7bf0d55e4
 +  resetCamera(lockNode, 900, cam);              // …and the view eases back to where it was
 +});
 +document.addEventListener("pointerleave", () => { pointerScreen = { x: -1e5, y: -1e5 }; pointerMoved = true; kick(); });
+diff --git a/browser/content/celesta/icons.js b/browser/content/celesta/icons.js
+new file mode 100644
+index 0000000000..e650e8510b
+--- /dev/null
++++ b/browser/content/celesta/icons.js
+@@ -0,0 +1,210 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++/* The logos of the sites on screen, drawn on the GPU with the bubbles
++   (bubbles.js). The browser fetches a logo for the page (CelestaHomeChild
++   "Celesta-icon"), a worker decodes it and shrinks it in steps to every size it
++   is drawn from, and it takes a square of a texture: 32 px first, and 64 or 256 px too
++   when it is drawn bigger. The squares used longest ago are taken over. */
++"use strict";
++
++const Icons = (() => {
++  const TEX = 2048, LEVELS = 3, SIZES = [32, 64, 256];
++  const DWELL_MS = 200;   // how long a site stays in view before its logo loads
++  // loads at once, and those started per STEP_MS: each takes the page a moment,
++  // which showed as stutter, so none start until the camera has been still for SETTLE_MS
++  const PARALLEL = 32, BURST = 3, STEP_MS = 16, SETTLE_MS = 120;
++
++  const workerMain = () => {
++    const canvasOf = (size) => new OffscreenCanvas(size, size).getContext("2d", { willReadFrequently: true });
++    // the average colour of the logo's colourful pixels as a hue, or null
++    const hueOf = (d) => {
++      let r = 0, g = 0, b = 0, n = 0;
++      for (let i = 0; i < d.length; i += 4) {
++        const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
++        if (d[i + 3] < 128 || lum < 30 || lum > 245) continue;
++        r += d[i]; g += d[i + 1]; b += d[i + 2]; n++;
++      }
++      if (!n) return null;
++      r /= n; g /= n; b /= n;
++      const max = Math.max(r, g, b), c = max - Math.min(r, g, b);
++      if (c < 34) return null;   // greyish
++      const h = max === r ? (g - b) / c : max === g ? 2 + (b - r) / c : 4 + (r - g) / c;
++      return Math.round((h * 60 + 360) % 360);
++    };
++    // a see-through logo in black is lost on the dark bubble: it gets a light plate
++    const tooDark = (d) => {
++      let lum = 0, n = 0;
++      for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 127) { lum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; n++; }
++      return n && n < d.length / 4 * 0.75 && lum / n < 50;
++    };
++    onmessage = async ({ data: { id, bytes, letter, font, size } }) => {
++      try {
++        let ctx = canvasOf(size), px = 0;
++        if (letter) {
++          ctx.font = `600 ${size * 0.62}px ${font}`;
++          ctx.textAlign = "center"; ctx.textBaseline = "middle";
++          ctx.fillStyle = "rgba(255,255,255,0.8)";
++          ctx.fillText(letter, size / 2, size * 0.54);
++        } else {
++          let img = await createImageBitmap(new Blob([bytes]));
++          px = Math.max(img.width, img.height);
++          // halved until less than twice as big: one big step skips pixels
++          while (Math.max(img.width, img.height) >= size * 2) {
++            const half = new OffscreenCanvas(Math.max(1, img.width >> 1), Math.max(1, img.height >> 1));
++            half.getContext("2d", { willReadFrequently: true }).drawImage(img, 0, 0, half.width, half.height);
++            img = half;
++          }
++          const k = size / Math.max(img.width, img.height), w = img.width * k, h = img.height * k;
++          ctx.beginPath(); ctx.roundRect((size - w) / 2, (size - h) / 2, w, h, size * 0.1); ctx.clip();
++          ctx.imageSmoothingQuality = "high";
++          ctx.drawImage(img, (size - w) / 2, (size - h) / 2, w, h);
++          if (tooDark(ctx.getImageData(0, 0, size, size).data)) {
++            ctx.globalCompositeOperation = "destination-over";
++            ctx.fillStyle = "#e8eaf0";
++            ctx.fillRect(0, 0, size, size);
++          }
++        }
++        const levels = [];
++        for (let s = size; levels.length < LEVELS; s >>= 1) {
++          if (levels.length) { const next = canvasOf(s); next.drawImage(ctx.canvas, 0, 0, s, s); ctx = next; }
++          levels.push(new Uint8Array(ctx.getImageData(0, 0, s, s).data.buffer));
++        }
++        postMessage({ id, px, levels, hue: letter ? null : hueOf(levels[LEVELS - 1]) }, levels.map((l) => l.buffer));
++      } catch { postMessage({ id }); }   // not a picture this can read
++    };
++  };
++  let worker = null, nextId = 0;
++  const waiting = new Map();
++  function decode(job) {
++    if (!worker) {
++      worker = new Worker(URL.createObjectURL(new Blob([`"use strict"; const LEVELS = ${LEVELS}; (${workerMain})();`], { type: "text/javascript" })));
++      worker.onmessage = ({ data }) => { waiting.get(data.id)?.(data.levels ? data : null); waiting.delete(data.id); };
++    }
++    return new Promise((resolve) => { waiting.set(++nextId, resolve); worker.postMessage({ ...job, id: nextId }); });
++  }
++  function fetchBytes(url) {
++    return new Promise((resolve) => {
++      waiting.set(++nextId, resolve);
++      dispatchEvent(new CustomEvent("Celesta-icon", { detail: { id: nextId, url } }));
++    });
++  }
++  addEventListener("Celesta-icon-data", ({ detail }) => { waiting.get(detail.id)?.(detail.bytes); waiting.delete(detail.id); });
++
++  /* where a logo comes from. The sites themselves are never asked: their logos
++     load by being on screen, and that must not contact them */
++  const SOURCES = (d, tier) => [
++    // (where google.com/s2/favicons redirects to: one request instead of two)
++    `https://t0.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=http://${d}&size=${SIZES[tier] > 64 ? 256 : 128}`,
++    `https://icons.duckduckgo.com/ip3/${d}.ico`,
++  ];
++
++  // per size: its squares, each { x, y, icon, used }
++  const tiers = SIZES.map((size) => {
++    const n = TEX / size;
++    return Array.from({ length: n * n }, (_, i) => ({ x: (i % n) * size, y: Math.floor(i / n) * size, icon: null, used: 0 }));
++  });
++  // domain -> { domain, name, tiles: [square per size], state: ["loading" | "done" per size], born }
++  const icons = new Map();
++  let wanted = new Map();   // domain -> { icon, tier, since }, the biggest first
++  let turn = 0, loading = 0, timer = 0, movedAt = -1e9, steppedAt = -1e9, uploads = [], onChange = () => {}, onHue = () => {};
++
++  function squareFor(tier) {
++    let best = null;
++    for (const q of tiers[tier]) {
++      if (!q.icon) { best = q; break; }
++      if (q.used < turn && (!best || q.used < best.used)) best = q;
++    }
++    if (best?.icon) { best.icon.tiles[tier] = null; best.icon.state[tier] = null; }
++    return best;
++  }
++  async function load(icon, tier, shownPx) {
++    icon.state[tier] = "loading";
++    loading++;
++    let best = null;
++    for (const url of SOURCES(icon.domain, tier)) {
++      const bytes = await fetchBytes(url), got = bytes && await decode({ bytes, size: SIZES[tier] });
++      if (!got) continue;
++      if (!best || got.px > best.px) best = got;
++      if (best.px >= Math.min(SIZES[tier], shownPx)) break;   // sharp enough
++    }
++    best ??= await decode({ letter: [...(icon.name || icon.domain)][0].toUpperCase(), font: getComputedStyle(document.body).fontFamily, size: SIZES[tier] });
++    loading--;
++    const q = best && squareFor(tier);
++    if (q) {
++      q.icon = icon; q.used = turn;
++      icon.state[tier] = "done";
++      uploads.push({ tier, q, icon, levels: best.levels });
++      if (best.hue != null) onHue(icon.domain, best.hue);
++    } else icon.state[tier] = "failed";
++    pump();
++    onChange();
++  }
++  function pump() {
++    clearTimeout(timer);
++    const now = performance.now();
++    let next = Math.max(steppedAt + STEP_MS, movedAt + SETTLE_MS) - now, started = 0;
++    if (next > 0) { timer = setTimeout(pump, next + 1); return; }
++    next = Infinity;
++    for (const { icon, tier, since, px } of wanted.values()) {
++      if (loading >= PARALLEL) return;   // the next one to end calls again
++      if (started === BURST) { next = STEP_MS; break; }
++      const t = icon.state[0] === "done" ? tier : 0;   // the small one shows first
++      if (icon.state[t]) continue;
++      if (now - since < DWELL_MS) { next = Math.min(next, since + DWELL_MS - now); continue; }
++      load(icon, t, px);
++      started++;
++      steppedAt = now;
++    }
++    if (next < Infinity) timer = setTimeout(pump, next + 1);
++  }
++
++  /* list: the sites in view, { domain, name, px: how big the logo is on the
++     screen, in its pixels }; now: load without waiting (a dive's target) */
++  function want(list, now = false) {
++    turn++;
++    const room = tiers.map((t) => t.length * 0.85);   // no more of a size than have a square
++    const was = wanted, t = performance.now();
++    wanted = new Map();
++    for (const { domain, name, px } of list.sort((a, b) => b.px - a.px)) {
++      let icon = icons.get(domain);
++      if (!icon) icons.set(domain, icon = { domain, name, tiles: SIZES.map(() => null), state: SIZES.map(() => null), born: 0 });
++      let tier = SIZES.findIndex((s) => s >= px);
++      if (tier < 0) tier = SIZES.length - 1;
++      while (tier && room[tier] < 1) tier--;
++      if (room[0] < 1) break;
++      room[0]--;
++      if (tier) room[tier]--;
++      wanted.set(domain, { icon, px, tier, since: now ? 0 : was.get(domain)?.since ?? t });
++      for (const q of icon.tiles) if (q) q.used = turn;
++    }
++    // those without a square are cheap to look up again
++    if (icons.size > 8000) for (const [d, icon] of icons) if (!wanted.has(d) && !icon.state.some(Boolean)) icons.delete(d);
++    pump();
++  }
++  /* the square a site's logo is drawn from, { tier, x, y, born }, or null */
++  function tileOf(domain) {
++    const icon = icons.get(domain);
++    if (!icon) return null;
++    let tier = wanted.get(domain)?.tier ?? SIZES.length - 1;
++    while (tier >= 0 && !icon.tiles[tier]) tier--;
++    if (tier < 0) tier = icon.tiles.findIndex(Boolean);
++    return tier < 0 ? null : { tier, x: icon.tiles[tier].x, y: icon.tiles[tier].y, born: icon.born };
++  }
++  /* the logos to upload with this frame: a few, so a burst never holds one up */
++  function takeUploads() {
++    const out = [];
++    for (let bytes = 0; uploads.length && bytes < 4e5;) {
++      const u = uploads.shift();
++      if (u.q.icon !== u.icon) continue;   // its square was taken over meanwhile
++      if (!u.icon.tiles.some(Boolean)) u.icon.born = performance.now();
++      u.icon.tiles[u.tier] = u.q;
++      out.push({ tier: u.tier, x: u.q.x, y: u.q.y, levels: u.levels });
++      bytes += u.levels[0].length;
++    }
++    return out;
++  }
++  return { TEX, LEVELS, SIZES, moved: () => { movedAt = performance.now(); }, want, tileOf, takeUploads, pending: () => uploads.length > 0,
++           set onChange(fn) { onChange = fn; }, set onHue(fn) { onHue = fn; } };
++})();
 diff --git a/browser/content/celesta/index.html b/browser/content/celesta/index.html
 new file mode 100644
 index 0000000000..a5e1fd3ec1
@@ -114056,10 +114688,10 @@ index 0000000000..b2cc20ef71
 +})();
 diff --git a/browser/content/celesta/style.css b/browser/content/celesta/style.css
 new file mode 100644
-index 0000000000..58173f12be
+index 0000000000..47596b17db
 --- /dev/null
 +++ b/browser/content/celesta/style.css
-@@ -0,0 +1,608 @@
+@@ -0,0 +1,587 @@
 +/* ============================================================
 +   OLED black floating home — Obsidian-style star network
 +   Palette: true black canvas, glass panels, nebula accent
@@ -114225,37 +114857,17 @@ index 0000000000..58173f12be
 +  background: transparent;                     /* the ring and glow are drawn by bubbles.js */
 +  transition: transform .2s cubic-bezier(.2,.9,.3,1.25), box-shadow .18s ease, border-color .18s ease;
 +}
-+.orb > * { grid-area: 1 / 1; }   /* monogram and favicon share the same cell */
-+.orb img {
-+  width: 58%; height: 58%;
-+  max-width: 72px; max-height: 72px;
-+  border-radius: 5px;
-+  object-fit: contain;
-+  pointer-events: none;
-+}
++/* the logo is drawn on the GPU (icons.js); a dive's target shows its letter until it has one */
 +.orb .mono {
++  display: none;
 +  font-size: calc(var(--sz, 46px) * 0.36); font-weight: 600;
 +  color: rgba(255,255,255,0.8);
 +  text-transform: uppercase;
 +}
-+/* the site icon (favicon, falling back to the monogram) only appears
-+   when the cursor comes near — far away the nodes are just stars */
-+.orb img, .orb .mono {
-+  opacity: 0;
-+  transition: opacity .12s ease;
-+}
-+.node.near .orb img, .node.near .orb .mono,
-+.node:hover .orb img, .node:hover .orb .mono,
-+.node.locked .orb img, .node.locked .orb .mono { opacity: 1; }
-+.node.locked .orb img, .node.locked .orb .mono { transition: none; }
-+/* Settings > Home > Site logos: Always */
-+.logos-always .orb img, .logos-always .orb .mono { opacity: 1; }
++.node.locked .orb:not(.has-logo) .mono { display: block; }
 +.node:hover .orb, .node.active .orb {
 +  transform: translate(-50%, -50%) scale(1.14);
 +}
-+
-+/* the letter monogram only shows when the icon chain died — never behind a logo */
-+.orb.has-img .mono { display: none; }
 +
 +/* ---------- site counter ---------- */
 +#sitecount {
@@ -114655,7 +115267,6 @@ index 0000000000..58173f12be
 +}
 +.node.key { z-index: 3; }
 +.node.key .orb { outline: 3px solid #fff; outline-offset: 3px; }
-+.node.key .orb img, .node.key .orb .mono { opacity: 1; }
 +:is(#soundbtn, #volumeSlider, .ctx-item, .ctx-new *):focus-visible { outline: 2px solid var(--Celesta-text-strong, #fff); outline-offset: 1px; }
 +
 +@media (prefers-reduced-motion: reduce) {
@@ -114893,7 +115504,7 @@ index dc6b059fe6..91048283d2 100644
  policy-DisableFirefoxStudies = Prevent { -brand-short-name } from running studies.
  
 diff --git a/browser/locales/en-US/browser/preferences/preferences.ftl b/browser/locales/en-US/browser/preferences/preferences.ftl
-index 7556518dda..14d592ada3 100644
+index 7556518dda..ff2c8cb57e 100644
 --- a/browser/locales/en-US/browser/preferences/preferences.ftl
 +++ b/browser/locales/en-US/browser/preferences/preferences.ftl
 @@ -1176,7 +1176,10 @@ containers-site-remove-button =
@@ -114908,7 +115519,7 @@ index 7556518dda..14d592ada3 100644
  
  pane-account-sync-title2 = Account and sync
      .title = Account and sync
-@@ -2507,3 +2510,275 @@ referrals-section-header2 =
+@@ -2507,3 +2510,269 @@ referrals-section-header2 =
  # use the browser. "Share" here means recommending or referring the browser
  referrals-link2 =
    .label = Share { -brand-product-name }
@@ -114923,12 +115534,6 @@ index 7556518dda..14d592ada3 100644
 +    .label = Show sites without a known category
 +Celesta-home-show-links =
 +    .label = Draw links between related sites
-+Celesta-home-logos =
-+    .label = Site logos
-+Celesta-home-logos-hover =
-+    .label = Only near the pointer
-+Celesta-home-logos-always =
-+    .label = Always
 +Celesta-home-warn-flagged =
 +    .label = Warn before opening sites flagged as dangerous
 +Celesta-home-visited =

@@ -41,9 +41,18 @@ internal static class Program
             return;
         }
 
+        // Windows opens a link as: -osint -url <link>. Anything more came out of the
+        // link itself and must not become an option.
+        if (args.Contains("-osint"))
+        {
+            if (args.Length != 3 || args[0] != "-osint" || args[1] != "-url") return;
+            args = new[] { "-url", args[2] };
+        }
+
         Directory.CreateDirectory(Data);
         // setup cannot replace the files of a running browser
-        if (!IsRunning(browser) && OfferUpdate()) return;
+        bool running = IsRunning(browser);
+        if (!running && OfferUpdate()) return;
 
         string arguments = string.Join(" ", args.Select(Quote));
         string profile = OldProfile();
@@ -59,6 +68,7 @@ internal static class Program
         try { Process.Start(psi); }
         catch (Exception ex) { Log("Could not start Celesta: " + ex.Message); return; }
 
+        if (running) return;   // a link opened in it: no update check each time
         try
         {
             ReleaseInfo? latest = FetchLatestRelease();
