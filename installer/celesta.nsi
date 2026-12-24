@@ -4,7 +4,7 @@ SetCompressor /SOLID lzma
 ManifestDPIAware true
 
 !define APPNAME "Celesta"
-!define VERSION "0.2.5"
+!define VERSION "0.2.6"
 !define PUBLISHER "Celesta"
 !define APPEXE "Celesta.exe"
 !define CLIENT "Software\Clients\StartMenuInternet\Celesta"
